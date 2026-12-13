@@ -60,3 +60,47 @@ export function pointsSpread(clubs: readonly LeagueTableClub[]): Spread | null {
 export function tallestStack(spread: Spread): number {
   return Math.max(...spread.pins.map((pin) => pin.stackIndex + 1));
 }
+
+export const POINTS_PER_WIN = 3;
+/** How many wins' reach the ladder shades above and below a row. */
+export const LADDER_WINS_SHOWN = 2;
+
+export type LadderRow = {
+  points: number;
+  /** Short names of the clubs on these points, in table order. Empty for a
+   *  points total nobody has: those rows are the gaps between clubs. */
+  clubs: string[];
+};
+
+/** One row per points total from the leader's down to the bottom club's,
+ *  so the empty rows show how far apart clubs really are. */
+export function ladderRows(clubs: readonly LeagueTableClub[]): LadderRow[] {
+  if (clubs.length === 0) return [];
+  const byPoints = new Map<number, string[]>();
+  for (const club of clubs) {
+    byPoints.set(club.points, [...(byPoints.get(club.points) ?? []), club.short_name]);
+  }
+  const points = clubs.map((club) => club.points);
+  const rows: LadderRow[] = [];
+  for (let total = Math.max(...points); total >= Math.min(...points); total -= 1) {
+    rows.push({ points: total, clubs: byPoints.get(total) ?? [] });
+  }
+  return rows;
+}
+
+export type LadderBand = {
+  direction: 'up' | 'down';
+  /** 1 within one win of the selected row, 2 within two, … */
+  wins: number;
+};
+
+/** Which band a row falls in, seen from the selected row: clubs above it
+ *  that one or two wins could reach, and clubs below that could catch it.
+ *  Null for the selected row itself and rows out of reach. */
+export function ladderBand(rowPoints: number, selectedPoints: number): LadderBand | null {
+  const gap = rowPoints - selectedPoints;
+  if (gap === 0) return null;
+  const wins = Math.ceil(Math.abs(gap) / POINTS_PER_WIN);
+  if (wins > LADDER_WINS_SHOWN) return null;
+  return { direction: gap > 0 ? 'up' : 'down', wins };
+}

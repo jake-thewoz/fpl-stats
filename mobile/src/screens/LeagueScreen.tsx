@@ -1,30 +1,37 @@
-import { useMemo } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Text } from '../components/Text';
 import { ClubShirt, CLUB_SHIRT_SIZE } from '../components/ClubShirt';
 import { ErrorView } from '../components/ErrorView';
 import { LoadingView } from '../components/LoadingView';
 import { PullToRefresh } from '../components/PullToRefresh';
+import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
 import { stripPercent } from '../components/stripScale';
 import type { LeagueTableClub, MatchResult } from '../api/leagueTable';
 import { useQueryState } from '../hooks/useQueryState';
 import {
   formatGoalDifference,
+  ladderBand,
+  ladderRows,
   pointsSpread,
   recentResults,
   tableZone,
   tallestStack,
+  type LadderRow,
   type Spread,
   type TableZone,
 } from '../league/table';
 import type { LeagueScreenProps } from '../navigation/types';
 import { leagueTableQuery } from '../query/queries';
 import {
+  effects,
   fontRole,
   fontSize,
+  mixHex,
   radius,
   spacing,
+  useTheme,
   useThemedStyles,
   type Colors,
 } from '../theme';
@@ -42,6 +49,20 @@ const RESULT_PILL_SIZE = 17;
 // Shirts level on points stack this far apart, so their outlines don't touch.
 const STRIP_STACK_STEP = CLUB_SHIRT_SIZE.strip + spacing.hairline;
 const STRIP_RAIL_HEIGHT = 1;
+const LADDER_POINTS_WIDTH = 30;
+const LADDER_ROW_HEIGHT = 30;
+// Rows with nobody on them keep their points label, faded, so the gap
+// still reads as a count of points.
+const EMPTY_LADDER_ROW_OPACITY = 0.35;
+// How strongly a band's mint or coral shows through the background, for
+// rows within one win and within two.
+const BAND_TINT_BY_WINS: Record<number, number> = { 1: 0.24, 2: 0.1 };
+
+type LeagueView = 'table' | 'ladder';
+const VIEW_OPTIONS: readonly SegmentOption<LeagueView>[] = [
+  { value: 'table', label: 'Table' },
+  { value: 'ladder', label: 'Ladder' },
+];
 
 export default function LeagueScreen(_props: Props) {
   const styles = useThemedStyles(makeStyles);
@@ -50,8 +71,14 @@ export default function LeagueScreen(_props: Props) {
     [tableQuery],
     tableQuery.data,
   );
+  const [view, setView] = useState<LeagueView>('table');
+  const [selectedPoints, setSelectedPoints] = useState<number | null>(null);
   const spread = useMemo(
     () => (tableQuery.data ? pointsSpread(tableQuery.data.teams) : null),
+    [tableQuery.data],
+  );
+  const ladder = useMemo(
+    () => (tableQuery.data ? ladderRows(tableQuery.data.teams) : []),
     [tableQuery.data],
   );
 
@@ -67,6 +94,48 @@ export default function LeagueScreen(_props: Props) {
   }
 
   const { teams, gameweek } = state.data;
+  const header = (
+    <>
+      <SegmentedControl options={VIEW_OPTIONS} value={view} onChange={setView} />
+      <Text style={styles.caption}>
+        {gameweek == null ? 'No matches played yet' : `Results up to GW${gameweek}`}
+      </Text>
+    </>
+  );
+  const refreshControl = <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} />;
+
+  if (view === 'ladder') {
+    return (
+      <FlatList
+        data={ladder}
+        keyExtractor={(row) => String(row.points)}
+        renderItem={({ item }) => (
+          <LadderRowView
+            row={item}
+            selectedPoints={selectedPoints}
+            onPress={() =>
+              setSelectedPoints((current) =>
+                current === item.points ? null : item.points,
+              )
+            }
+          />
+        )}
+        extraData={selectedPoints}
+        ListHeaderComponent={
+          <View style={[styles.header, styles.ladderHeader]}>
+            {header}
+            <Text style={styles.caption}>
+              One row per point. Tap a row to shade the clubs within one win (strong) and
+              two wins (faint), above and below.
+            </Text>
+          </View>
+        }
+        contentContainerStyle={styles.listContent}
+        refreshControl={refreshControl}
+      />
+    );
+  }
+
   return (
     <FlatList
       data={teams}
@@ -76,16 +145,69 @@ export default function LeagueScreen(_props: Props) {
       )}
       ListHeaderComponent={
         <View style={styles.header}>
-          <Text style={styles.caption}>
-            {gameweek == null ? 'No matches played yet' : `Results up to GW${gameweek}`}
-          </Text>
+          {header}
           {spread ? <SpreadStrip spread={spread} /> : null}
           <ColumnHeader />
         </View>
       }
       contentContainerStyle={styles.listContent}
-      refreshControl={<PullToRefresh refreshing={refreshing} onRefresh={onRefresh} />}
+      refreshControl={refreshControl}
     />
+  );
+}
+
+function LadderRowView({
+  row,
+  selectedPoints,
+  onPress,
+}: {
+  row: LadderRow;
+  selectedPoints: number | null;
+  onPress: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { colors } = useTheme();
+  const selected = row.points === selectedPoints;
+  const band = selectedPoints == null ? null : ladderBand(row.points, selectedPoints);
+  const background = selected
+    ? colors.accentSoft
+    : band
+      ? mixHex(
+          colors.background,
+          band.direction === 'up' ? colors.good : colors.bad,
+          BAND_TINT_BY_WINS[band.wins],
+        )
+      : undefined;
+  const label =
+    row.clubs.length > 0
+      ? `${row.points} points: ${row.clubs.join(', ')}`
+      : `${row.points} points: no club`;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        styles.ladderRow,
+        background != null && { backgroundColor: background },
+        pressed && effects.pressedSubtle,
+      ]}
+    >
+      <Text
+        style={[styles.ladderPoints, row.clubs.length === 0 && styles.ladderPointsEmpty]}
+      >
+        {row.points}
+      </Text>
+      <View style={styles.ladderClubs}>
+        {row.clubs.map((shortName) => (
+          <View key={shortName} style={styles.ladderChip}>
+            <ClubShirt teamShort={shortName} size={CLUB_SHIRT_SIZE.strip} />
+            <Text style={styles.ladderChipName}>{shortName}</Text>
+          </View>
+        ))}
+      </View>
+    </Pressable>
   );
 }
 
@@ -254,4 +376,41 @@ const makeStyles = (colors: Colors) =>
     pillDrawText: { color: colors.textMuted },
     pillLoss: { backgroundColor: colors.bad },
     pillLossText: { color: colors.onBad },
+    ladderHeader: { paddingBottom: spacing.md },
+    ladderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.base,
+      minHeight: LADDER_ROW_HEIGHT,
+      paddingHorizontal: spacing.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    ladderPoints: {
+      ...fontRole.numeric,
+      width: LADDER_POINTS_WIDTH,
+      textAlign: 'right',
+      fontSize: fontSize.base,
+      fontWeight: '800',
+      color: colors.textPrimary,
+    },
+    ladderPointsEmpty: { opacity: EMPTY_LADDER_ROW_OPACITY },
+    ladderClubs: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+    ladderChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingStart: spacing.sm,
+      paddingEnd: spacing.md,
+      paddingVertical: spacing.hairline,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    ladderChipName: {
+      fontSize: fontSize.sm,
+      fontWeight: '600',
+      color: colors.textPrimary,
+    },
   });
