@@ -31,9 +31,10 @@ time: dc field equals CBI+T (DEF) or CBI+T+R (MID/FWD).
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
-from schemas import PlayerHistory, PlayerHistoryPast, PlayerHistoryRow
+from schemas import Fixture, PlayerHistory, PlayerHistoryPast, PlayerHistoryRow
 
 
 def parse_element_summary(payload: dict[str, Any]) -> PlayerHistory:
@@ -98,4 +99,88 @@ def history_past_to_ddb_item(
         "schema_version": schema_version,
         "fetched_at": fetched_at,
         "data": row.model_dump(),
+    }
+
+
+# A "return" is a match worth 5+ points: roughly a goal, an assist or a
+# clean sheet. Appearance points plus bonus or defcon alone reach 4 at most.
+RETURN_POINTS_THRESHOLD = 5
+# FPL fixture difficulty, from the player's side: 2 or below is an easy
+# opponent, 4 or above a hard one, 3 neither.
+EASY_DIFFICULTY_MAX = 2
+HARD_DIFFICULTY_MIN = 4
+# Fewer starts than this in a bucket and the rate is left blank: 1 of 2
+# reads as 50% but says almost nothing.
+MIN_STARTS_FOR_RATE = 3
+PERCENT = 100
+
+RETURN_RATE_FIELD = "return_rate"
+RETURN_RATE_EASY_FIELD = "return_rate_easy"
+RETURN_RATE_HARD_FIELD = "return_rate_hard"
+RETURN_RATE_FIELDS = (RETURN_RATE_FIELD, RETURN_RATE_EASY_FIELD, RETURN_RATE_HARD_FIELD)
+
+
+@dataclass
+class ReturnCounts:
+    starts: int = 0
+    returns: int = 0
+
+    def add(self, row: PlayerHistoryRow) -> None:
+        self.starts += 1
+        if row.total_points >= RETURN_POINTS_THRESHOLD:
+            self.returns += 1
+
+    def rate(self) -> int | None:
+        """Whole-number percentage of starts that were returns."""
+        if self.starts < MIN_STARTS_FOR_RATE:
+            return None
+        return round(self.returns * PERCENT / self.starts)
+
+
+def side_difficulty(
+    row: PlayerHistoryRow, fixtures_by_id: dict[int, Fixture]
+) -> int | None:
+    """FPL difficulty of this match for the player's own side, or None
+    when the fixture is unknown or carries no difficulty."""
+    fixture = fixtures_by_id.get(row.fixture)
+    if fixture is None:
+        return None
+    return fixture.team_h_difficulty if row.was_home else fixture.team_a_difficulty
+
+
+def player_return_rates(
+    rows: list[PlayerHistoryRow], fixtures_by_id: dict[int, Fixture]
+) -> dict[str, int | None]:
+    """Return rates over the matches the player started: all of them, and
+    those against easy and hard opponents. Counted per fixture, so a
+    double gameweek is two matches."""
+    overall, easy, hard = ReturnCounts(), ReturnCounts(), ReturnCounts()
+    for row in rows:
+        if not row.starts:
+            continue
+        overall.add(row)
+        difficulty = side_difficulty(row, fixtures_by_id)
+        if difficulty is None:
+            continue
+        if difficulty <= EASY_DIFFICULTY_MAX:
+            easy.add(row)
+        elif difficulty >= HARD_DIFFICULTY_MIN:
+            hard.add(row)
+    return {
+        RETURN_RATE_FIELD: overall.rate(),
+        RETURN_RATE_EASY_FIELD: easy.rate(),
+        RETURN_RATE_HARD_FIELD: hard.rate(),
+    }
+
+
+def return_rate_columns(rates_by_player: dict[int, dict[str, int | None]]) -> dict:
+    """Column-wise ``{"ids": [...], "stats": {field: [...]}}``, the same
+    shape as ``player_stats_columns`` so /players/stats can merge it."""
+    ids = list(rates_by_player)
+    return {
+        "ids": ids,
+        "stats": {
+            field: [rates_by_player[player_id][field] for player_id in ids]
+            for field in RETURN_RATE_FIELDS
+        },
     }

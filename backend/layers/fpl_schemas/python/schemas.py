@@ -44,6 +44,10 @@ SCHEMA_VERSION = 1
 # next ingest.
 PLAYER_STATS_SCHEMA_VERSION = 1
 
+# Per-player return rates, written by ingest_player_history and merged into
+# the /players/stats response. Column-wise like ``fpl#player_stats``.
+PLAYER_RETURNS_KEY = {"pk": "fpl#player_returns", "sk": "latest"}
+
 # FPL prices and price changes are in 0.1m units; the API serves £m.
 FPL_PRICE_UNITS_PER_MILLION = 10
 

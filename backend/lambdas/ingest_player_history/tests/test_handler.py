@@ -18,7 +18,8 @@ os.environ.setdefault("CACHE_TABLE_NAME", "test-cache-table")
 
 import handler  # noqa: E402
 from handler import FPL_BASE_URL, lambda_handler  # noqa: E402
-from schemas import SCHEMA_VERSION  # noqa: E402
+from compute import RETURN_RATE_FIELDS  # noqa: E402
+from schemas import PLAYER_RETURNS_KEY, SCHEMA_VERSION  # noqa: E402
 
 FIXTURE_PATH = (
     Path(__file__).parent / "fixtures" / "element_summary_sample.json"
@@ -60,6 +61,45 @@ def _bootstrap_payload(player_ids: list[int]) -> dict:
     }
 
 
+# Fixture ids from element_summary_sample.json, each given an FPL difficulty
+# for the sampled player's side so the return-rate split has data.
+SAMPLE_FIXTURES = [
+    {"id": fixture_id, "team_h": 1, "team_a": 2, "finished": True,
+     "team_h_difficulty": 2, "team_a_difficulty": 2}
+    for fixture_id in range(1, 400)
+]
+
+
+def _wire_cache(table, player_ids: list[int], fixtures: list[dict] | None = None) -> None:
+    """Serve the bootstrap and fixtures rows from mock get_item by key."""
+    rows = {
+        ("fpl#bootstrap", "latest"): _bootstrap_payload(player_ids),
+        ("fpl#fixtures", "latest"): SAMPLE_FIXTURES if fixtures is None else fixtures,
+    }
+
+    def _get_item(Key):
+        data = rows.get((Key.get("pk"), Key.get("sk")))
+        return {} if data is None else {"Item": {**Key, "data": data}}
+
+    table.get_item.side_effect = _get_item
+
+
+def _history_items(writer) -> list[dict]:
+    return [
+        call.kwargs["Item"]
+        for call in writer.put_item.call_args_list
+        if call.kwargs["Item"]["pk"] != PLAYER_RETURNS_KEY["pk"]
+    ]
+
+
+def _returns_item(writer) -> dict:
+    return next(
+        call.kwargs["Item"]
+        for call in writer.put_item.call_args_list
+        if call.kwargs["Item"]["pk"] == PLAYER_RETURNS_KEY["pk"]
+    )
+
+
 @pytest.fixture
 def sample_payload() -> dict:
     with FIXTURE_PATH.open() as f:
@@ -90,19 +130,7 @@ def stub_bootstrap(mock_table):
     that need 'bootstrap missing' override this via the
     ``empty_bootstrap`` fixture."""
     table, _writer = mock_table
-
-    def _get_item(Key):
-        if (Key.get("pk"), Key.get("sk")) == ("fpl#bootstrap", "latest"):
-            return {
-                "Item": {
-                    "pk": "fpl#bootstrap",
-                    "sk": "latest",
-                    "data": _bootstrap_payload([1, 2]),
-                }
-            }
-        return {}
-
-    table.get_item.side_effect = _get_item
+    _wire_cache(table, [1, 2])
     return mock_table
 
 
@@ -138,12 +166,13 @@ def test_happy_path_writes_history_and_season_rows(
     assert result["counts"]["players_attempted"] == 2
     assert result["counts"]["players_succeeded"] == 2
     assert result["counts"]["errors"] == 0
-    # Fixture has 7 history rows + 2 history_past rows per player → 18 puts.
+    # Fixture has 7 history rows + 2 history_past rows per player → 18
+    # history puts, plus the one return-rates item.
     assert result["counts"]["history_rows"] == 14
     assert result["counts"]["season_summary_rows"] == 4
-    assert writer.put_item.call_count == 18
+    assert writer.put_item.call_count == 19
 
-    items = [call.kwargs["Item"] for call in writer.put_item.call_args_list]
+    items = _history_items(writer)
     pks = {item["pk"] for item in items}
     assert pks == {"fpl#player_history#1", "fpl#player_history#2"}
 
@@ -217,13 +246,7 @@ def test_per_player_failure_logged_and_continues(
     realistic 700-player ingest sees rare per-player blips, not 50%
     failure rates."""
     table, writer = mock_table
-    table.get_item.return_value = {
-        "Item": {
-            "pk": "fpl#bootstrap",
-            "sk": "latest",
-            "data": _bootstrap_payload(list(range(1, 13))),
-        }
-    }
+    _wire_cache(table, list(range(1, 13)))
     for pid in range(1, 13):
         if pid == 2:
             responses.get(
@@ -241,7 +264,7 @@ def test_per_player_failure_logged_and_continues(
     assert result["counts"]["errors"] == 1
     assert result["failed_ids"] == [2]
     # The failed player's writes did not land; every other player's did.
-    pks = {call.kwargs["Item"]["pk"] for call in writer.put_item.call_args_list}
+    pks = {item["pk"] for item in _history_items(writer)}
     assert "fpl#player_history#2" not in pks
     assert len(pks) == 11
 
@@ -341,13 +364,7 @@ def test_failed_player_keeps_stored_rows(
     """A fetch failure says nothing about what the player's history is,
     so their stored rows must survive until a successful run."""
     table, writer = mock_table
-    table.get_item.return_value = {
-        "Item": {
-            "pk": "fpl#bootstrap",
-            "sk": "latest",
-            "data": _bootstrap_payload(list(range(1, 13))),
-        }
-    }
+    _wire_cache(table, list(range(1, 13)))
     _stored_rows(table, {"fpl#player_history#2": ["gw#030#fixture#300"]})
     for pid in range(1, 13):
         if pid == 2:
@@ -364,11 +381,59 @@ def test_empty_bootstrap_deletes_nothing(mock_table, fast_sleep):
     """With no players to compare against, every stored partition would
     look departed. Nothing may be deleted."""
     table, writer = mock_table
-    table.get_item.return_value = {
-        "Item": {"pk": "fpl#bootstrap", "sk": "latest", "data": _bootstrap_payload([])}
-    }
+    _wire_cache(table, [])
     _stored_rows(table, {"fpl#player_history#1": [SAMPLE_CURRENT_SK]})
 
     lambda_handler({}, None)
 
     writer.delete_item.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Return rates
+# ---------------------------------------------------------------------------
+
+
+@responses.activate
+def test_return_rates_written_for_fetched_players_only(
+    mock_table, fast_sleep, no_retry_session, sample_payload
+):
+    """One column-wise item covers every player fetched this run; a player
+    whose fetch failed is left out rather than given a stale rate."""
+    table, writer = mock_table
+    _wire_cache(table, list(range(1, 13)))
+    for pid in range(1, 13):
+        if pid == 2:
+            responses.get(f"{FPL_BASE_URL}/element-summary/{pid}/", status=500)
+        else:
+            responses.get(f"{FPL_BASE_URL}/element-summary/{pid}/", json=sample_payload)
+
+    result = lambda_handler({}, None)
+
+    item = _returns_item(writer)
+    assert item["fetched_at"] == result["fetched_at"]
+    assert 2 not in item["data"]["ids"]
+    assert len(item["data"]["ids"]) == 11
+    assert set(item["data"]["stats"]) == set(RETURN_RATE_FIELDS)
+
+
+@responses.activate
+def test_missing_fixtures_still_ingests_history(
+    mock_table, fast_sleep, sample_payload
+):
+    """Fixtures only feed the easy/hard split: without them, history and
+    the overall rate still land."""
+    table, writer = mock_table
+    table.get_item.side_effect = (
+        lambda Key: {} if Key["pk"] == "fpl#fixtures"
+        else {"Item": {**Key, "data": _bootstrap_payload([1, 2])}}
+    )
+    for pid in (1, 2):
+        responses.get(f"{FPL_BASE_URL}/element-summary/{pid}/", json=sample_payload)
+
+    result = lambda_handler({}, None)
+
+    assert result["counts"]["players_succeeded"] == 2
+    stats = _returns_item(writer)["data"]["stats"]
+    assert stats["return_rate_easy"] == [None, None]
+    assert stats["return_rate_hard"] == [None, None]

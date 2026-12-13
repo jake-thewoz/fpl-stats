@@ -41,6 +41,10 @@ export const PLAYER_STAT_KEYS = [
   'cost_change_start',
   'value_form',
   'value_season',
+  // Computed by this app's weekly history ingest rather than read from FPL.
+  'return_rate',
+  'return_rate_easy',
+  'return_rate_hard',
 ] as const;
 
 export type PlayerStatKey = (typeof PLAYER_STAT_KEYS)[number];
