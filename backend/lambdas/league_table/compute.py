@@ -21,11 +21,13 @@ class ClubRecord:
     goals_for: int = 0
     goals_against: int = 0
     results: list[str] = field(default_factory=list)
+    scores: list[list[int]] = field(default_factory=list)
 
     def add(self, scored: int, conceded: int) -> None:
         self.goals_for += scored
         self.goals_against += conceded
         self.results.append(WIN if scored > conceded else LOSS if scored < conceded else DRAW)
+        self.scores.append([scored, conceded])
 
     @property
     def points(self) -> int:
@@ -48,8 +50,9 @@ def league_table(teams: list[Team], fixtures: list[Fixture]) -> list[dict]:
     then goals scored, then name. The Premier League's later tie-breaks
     (head-to-head) only matter at the season's end, so they're left out.
 
-    ``results`` lists every result oldest first, so the app can show the
-    last five or work out form without another endpoint.
+    ``results`` lists every result oldest first, and ``scores`` the matching
+    ``[scored, conceded]`` pairs, so the app can show the last five and work
+    out form over any window without another endpoint.
     """
     records = {team.id: ClubRecord(team) for team in teams}
     played = sorted(
@@ -82,6 +85,7 @@ def league_table(teams: list[Team], fixtures: list[Fixture]) -> list[dict]:
             "goal_difference": record.goal_difference,
             "points": record.points,
             "results": record.results,
+            "scores": record.scores,
         }
         for position, record in enumerate(ordered, start=1)
     ]

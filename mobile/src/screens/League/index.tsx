@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Text } from '../components/Text';
-import { ClubShirt, CLUB_SHIRT_SIZE } from '../components/ClubShirt';
-import { ErrorView } from '../components/ErrorView';
-import { LoadingView } from '../components/LoadingView';
-import { PullToRefresh } from '../components/PullToRefresh';
-import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
-import { stripPercent } from '../components/stripScale';
-import type { LeagueTableClub, MatchResult } from '../api/leagueTable';
-import { useQueryState } from '../hooks/useQueryState';
+import { Text } from '../../components/Text';
+import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
+import { ErrorView } from '../../components/ErrorView';
+import { LoadingView } from '../../components/LoadingView';
+import { PullToRefresh } from '../../components/PullToRefresh';
+import { SegmentedControl, type SegmentOption } from '../../components/SegmentedControl';
+import { stripPercent } from '../../components/stripScale';
+import type { LeagueTableClub, MatchResult } from '../../api/leagueTable';
+import { useQueryState } from '../../hooks/useQueryState';
 import {
   formatGoalDifference,
   ladderBand,
@@ -21,9 +21,9 @@ import {
   type LadderRow,
   type Spread,
   type TableZone,
-} from '../league/table';
-import type { LeagueScreenProps } from '../navigation/types';
-import { leagueTableQuery } from '../query/queries';
+} from '../../league/table';
+import type { LeagueScreenProps } from '../../navigation/types';
+import { leagueTableQuery } from '../../query/queries';
 import {
   effects,
   fontRole,
@@ -34,7 +34,8 @@ import {
   useTheme,
   useThemedStyles,
   type Colors,
-} from '../theme';
+} from '../../theme';
+import { FormView } from './FormView';
 
 type Props = LeagueScreenProps;
 
@@ -58,10 +59,11 @@ const EMPTY_LADDER_ROW_OPACITY = 0.35;
 // rows within one win and within two.
 const BAND_TINT_BY_WINS: Record<number, number> = { 1: 0.24, 2: 0.1 };
 
-type LeagueView = 'table' | 'ladder';
+type LeagueView = 'table' | 'ladder' | 'form';
 const VIEW_OPTIONS: readonly SegmentOption<LeagueView>[] = [
   { value: 'table', label: 'Table' },
   { value: 'ladder', label: 'Ladder' },
+  { value: 'form', label: 'Form' },
 ];
 
 export default function LeagueScreen(_props: Props) {
@@ -103,6 +105,18 @@ export default function LeagueScreen(_props: Props) {
     </>
   );
   const refreshControl = <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} />;
+
+  if (view === 'form') {
+    return (
+      <ScrollView
+        contentContainerStyle={styles.listContent}
+        refreshControl={refreshControl}
+      >
+        <View style={styles.header}>{header}</View>
+        <FormView clubs={teams} />
+      </ScrollView>
+    );
+  }
 
   if (view === 'ladder') {
     return (

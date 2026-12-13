@@ -61,6 +61,10 @@ export type Colors = {
   /** Amber. Cautions that aren't a bad number, e.g. the Free Hit notice. */
   warning: string;
   onWarning: string;
+  /** Blue. A fourth chart hue beside mint, coral and amber, for a
+   *  category that is neither good nor bad (the Form chart's "solid"
+   *  corner). Never a number's colour. */
+  calm: string;
   /** Hero card gradient, start → end, always carrying white text. A tuple
    *  so it drops straight into `LinearGradient`'s `colors` prop. */
   heroGradient: readonly [string, string];
@@ -91,6 +95,8 @@ const ON_CORAL = '#2b0610';
 // need per-mode tuning.
 const AMBER = '#ffc24b';
 const ON_AMBER = '#2a1a00';
+// Shared between modes like amber: only ever tinted into a surface.
+const SKY = '#6fa3ff';
 const SCRIM = 'rgba(7, 7, 7, 0.45)';
 
 /** Colours of the app icon, splash, web manifest and share cards: the
@@ -120,6 +126,7 @@ export const lightColors: Colors = {
   badText: '#c92a43',
   warning: AMBER,
   onWarning: ON_AMBER,
+  calm: SKY,
   heroGradient: ['#8a35dc', GRAPE_DEEP],
   onHero: WHITE,
   scrim: SCRIM,
@@ -150,6 +157,7 @@ export const darkColors: Colors = {
   badText: '#ff8fa0',
   warning: AMBER,
   onWarning: ON_AMBER,
+  calm: SKY,
   heroGradient: ['#9a46ec', '#6420b0'],
   onHero: WHITE,
   scrim: SCRIM,

@@ -18,6 +18,10 @@ export type LeagueTableClub = {
   points: number;
   /** Every result this season, oldest first. */
   results: MatchResult[];
+  /** Every match's `[scored, conceded]`, oldest first, matching `results`.
+   *  Optional because the web app can ship a few minutes before the
+   *  backend that sends it. */
+  scores?: [number, number][];
 };
 
 export type LeagueTableResponse = {

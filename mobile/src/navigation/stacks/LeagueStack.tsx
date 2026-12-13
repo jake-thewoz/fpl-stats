@@ -1,5 +1,5 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import LeagueScreen from '../../screens/LeagueScreen';
+import LeagueScreen from '../../screens/League';
 import type { LeagueStackParamList } from '../types';
 import { HelpButton } from '../../help/HelpButton';
 import { gameweekBannerLayout } from './gameweekBannerLayout';
