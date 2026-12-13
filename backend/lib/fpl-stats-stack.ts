@@ -199,6 +199,17 @@ export class FplStatsStack extends cdk.Stack {
     });
     cacheTable.grantReadData(fixturesUpcomingFn);
 
+    const leagueTableFn = new FplPythonFunction(this, 'LeagueTable', {
+      name: 'league_table',
+      description:
+        'Read API — GET /league/table. The Premier League table worked out from cached fixture results.',
+      environment: {
+        CACHE_TABLE_NAME: cacheTable.tableName,
+      },
+      layers: [fplSchemasLayer],
+    });
+    cacheTable.grantReadData(leagueTableFn);
+
     const playersFn = new FplPythonFunction(this, 'Players', {
       name: 'players',
       description: 'Read API — returns a summarized player list, filterable by team/position.',
@@ -543,6 +554,15 @@ export class FplStatsStack extends cdk.Stack {
       integration: new HttpLambdaIntegration(
         'FixturesUpcomingIntegration',
         fixturesUpcomingFn,
+      ),
+    });
+
+    httpApi.addRoutes({
+      path: '/league/table',
+      methods: [HttpMethod.GET],
+      integration: new HttpLambdaIntegration(
+        'LeagueTableIntegration',
+        leagueTableFn,
       ),
     });
 

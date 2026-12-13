@@ -3,6 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import { Text } from '../../components/Text';
 import { fontRole, fontSize, spacing, useTheme } from '../../theme';
+import { SettingsButton } from '../SettingsButton';
 
 /**
  * Header options shared by every tab's stack.
@@ -37,8 +38,7 @@ export function useStackHeaderOptions() {
       headerRight?: () => ReactNode,
     ): NativeStackNavigationOptions => ({
       title,
-      headerRight:
-        headerRight && (() => <View style={styles.right}>{headerRight()}</View>),
+      headerRight: () => <TabHeaderActions>{headerRight?.()}</TabHeaderActions>,
       headerTitle: () => null,
       headerLeft: () => (
         <Text
@@ -53,11 +53,27 @@ export function useStackHeaderOptions() {
   }, [colors]);
 }
 
+/** A tab root's header buttons, with the Settings gear always last. For a
+ *  screen that sets its own `headerRight`, so it keeps the gear. */
+export function TabHeaderActions({ children }: { children?: ReactNode }) {
+  return (
+    <View style={styles.right}>
+      {children}
+      <SettingsButton />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   title: {
     ...fontRole.display,
     fontSize: fontSize.screenTitle,
     paddingStart: HEADER_EDGE_INSET,
   },
-  right: { paddingEnd: HEADER_EDGE_INSET },
+  right: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+    paddingEnd: HEADER_EDGE_INSET,
+  },
 });

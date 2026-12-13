@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import GameweekScreen from './src/screens/GameweekScreen';
+import SettingsScreen from './src/screens/SettingsScreen';
 import { LoadingView } from './src/components/LoadingView';
 import { WebShell } from './src/components/WebShell';
 import { getFplTeamId, getOnboardingSeen } from './src/storage/user';
@@ -36,6 +37,7 @@ const RootStack = createNativeStackNavigator<RootStackParamList>();
 
 const ONBOARDING_TITLE = 'Welcome';
 const GAMEWEEK_TITLE = 'Gameweek';
+const SETTINGS_TITLE = 'Settings';
 const DOCUMENT_TITLE_SEPARATOR = ' · ';
 
 // Browser tab and history titles on web, e.g. "Players · Captain's Log".
@@ -174,6 +176,11 @@ function ThemedAppRoot() {
           name="Gameweek"
           component={GameweekScreen}
           options={{ ...header.stack, headerShown: true, title: GAMEWEEK_TITLE }}
+        />
+        <RootStack.Screen
+          name="Settings"
+          component={SettingsScreen}
+          options={{ ...header.stack, headerShown: true, title: SETTINGS_TITLE }}
         />
       </RootStack.Navigator>
       {/* Status bar inverts with the theme — light glyphs on dark bg,

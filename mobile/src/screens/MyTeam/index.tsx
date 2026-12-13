@@ -63,9 +63,7 @@ export default function MyTeamScreen({ navigation }: Props) {
   if (teamId === undefined) return <LoadingView />;
   if (teamId === null) {
     return (
-      <NoTeamIdView
-        onOpenSettings={() => navigation.getParent()?.navigate('SettingsTab')}
-      />
+      <NoTeamIdView onOpenSettings={() => navigation.getParent()?.navigate('Settings')} />
     );
   }
   return <MyTeamContent teamId={teamId} />;

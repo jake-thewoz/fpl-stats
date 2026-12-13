@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
 import { HeroCard, HERO_SECONDARY_OPACITY } from '../../components/HeroCard';
+import { stripPercent } from '../../components/stripScale';
 import { Text } from '../../components/Text';
 import type { Entry } from '../../api/entry';
 import { formatInt, formatRank } from '../../format/rank';
@@ -47,10 +48,6 @@ const PIN_SIZE = 22;
 /** Beyond this many teams the strip only labels you and the extremes,
  *  since neighbouring score labels would overlap. */
 const MAX_LABELLED_PINS = 12;
-/** Keeps the lowest and highest pins clear of the card's edges, as a
- *  share of the track width. */
-const TRACK_EDGE_PERCENT = 6;
-const FULL_PERCENT = 100;
 const AVERAGE_TICK_WIDTH = 2;
 const AVERAGE_TICK_HEIGHT = 24;
 const RAIL_HEIGHT = 2;
@@ -177,11 +174,7 @@ function ScoreStrip({
   const { scores, top, myPoints, friendsAverage } = summary;
   const low = scores[0].points;
   const high = scores[scores.length - 1].points;
-  const usable = FULL_PERCENT - 2 * TRACK_EDGE_PERCENT;
-  const at = (points: number) =>
-    high === low
-      ? FULL_PERCENT / 2
-      : TRACK_EDGE_PERCENT + ((points - low) / (high - low)) * usable;
+  const at = (points: number) => stripPercent(points, low, high);
   const labelEveryPin = scores.length <= MAX_LABELLED_PINS;
 
   return (

@@ -15,8 +15,9 @@ import Svg, { ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { useTheme } from '../theme';
 import { CLUB_VISUALS, type ClubVisual } from './clubVisuals';
 
-/** Rendered sizes, in px: list rows and Transfers cards, and pitch tiles. */
-export const CLUB_SHIRT_SIZE = { listRow: 24, pitch: 30 } as const;
+/** Rendered sizes, in px: strips that place many clubs on one line, list
+ *  rows and Transfers cards, and pitch tiles. */
+export const CLUB_SHIRT_SIZE = { strip: 16, listRow: 24, pitch: 30 } as const;
 
 // Geometry is in a 24-unit view box; the shirt scales to `size`.
 const VIEW_BOX_SIZE = 24;

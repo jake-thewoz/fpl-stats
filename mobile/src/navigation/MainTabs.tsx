@@ -8,7 +8,7 @@ import { MyTeamStack } from './stacks/MyTeamStack';
 import { PlayersStack } from './stacks/PlayersStack';
 import { TransfersStack } from './stacks/TransfersStack';
 import { FriendsStack } from './stacks/FriendsStack';
-import { SettingsStack } from './stacks/SettingsStack';
+import { LeagueStack } from './stacks/LeagueStack';
 import { GameweekStatusProvider } from '../gameweek/GameweekStatusProvider';
 import { Text } from '../components/Text';
 import {
@@ -60,11 +60,11 @@ const TABS: readonly TabDefinition[] = [
     focusedIcon: 'people',
   },
   {
-    name: 'SettingsTab',
-    title: 'Settings',
-    component: SettingsStack,
-    icon: 'settings-outline',
-    focusedIcon: 'settings',
+    name: 'LeagueTab',
+    title: 'League',
+    component: LeagueStack,
+    icon: 'podium-outline',
+    focusedIcon: 'podium',
   },
 ];
 
