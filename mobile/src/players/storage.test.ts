@@ -33,9 +33,9 @@ describe('loadColumns', () => {
     expect(await loadColumns()).toEqual(DEFAULT_COLUMNS);
   });
 
-  it('adds an introduced column to saved columns once', async () => {
+  it('adds introduced columns to saved columns once', async () => {
     await saveColumns(['xp', 'price']);
-    expect(await loadColumns()).toEqual(['xp', 'fixtures', 'price']);
+    expect(await loadColumns()).toEqual(['xp', 'fixtures', 'return_rate', 'price']);
 
     await saveColumns(['xp', 'price']);
     expect(await loadColumns()).toEqual(['xp', 'price']);

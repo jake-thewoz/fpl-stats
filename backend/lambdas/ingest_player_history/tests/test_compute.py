@@ -6,14 +6,21 @@ from pathlib import Path
 import pytest
 
 from compute import (
+    MIN_STARTS_FOR_RATE,
+    RETURN_POINTS_THRESHOLD,
+    RETURN_RATE_EASY_FIELD,
+    RETURN_RATE_FIELD,
+    RETURN_RATE_HARD_FIELD,
     history_past_sk,
     history_past_to_ddb_item,
     history_row_sk,
     history_row_to_ddb_item,
     parse_element_summary,
     player_history_pk,
+    player_return_rates,
+    return_rate_columns,
 )
-from schemas import PlayerHistoryPast, PlayerHistoryRow
+from schemas import Fixture, PlayerHistoryPast, PlayerHistoryRow
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "element_summary_sample.json"
 
@@ -169,3 +176,100 @@ def _make_history_past(*, season_name: str) -> PlayerHistoryPast:
         penalties_missed=0,
         total_points=170,
     )
+
+
+# ---------------------------------------------------------------------------
+# Return rates
+# ---------------------------------------------------------------------------
+
+HOME_TEAM_ID = 1
+AWAY_TEAM_ID = 2
+EASY = 2
+NEUTRAL = 3
+HARD = 4
+
+
+def _row(
+    fixture: int, total_points: int, *, starts: int = 1, was_home: bool = True
+) -> PlayerHistoryRow:
+    return PlayerHistoryRow.model_validate({
+        "element": 1, "fixture": fixture, "opponent_team": AWAY_TEAM_ID,
+        "was_home": was_home, "round": fixture, "minutes": 90 if starts else 20,
+        "goals_scored": 0, "assists": 0, "clean_sheets": 0, "goals_conceded": 0,
+        "saves": 0, "bonus": 0, "bps": 0, "yellow_cards": 0, "red_cards": 0,
+        "own_goals": 0, "penalties_saved": 0, "penalties_missed": 0,
+        "total_points": total_points, "starts": starts,
+    })
+
+
+def _fixture(fixture_id: int, home_difficulty: int, away_difficulty: int) -> Fixture:
+    return Fixture(
+        id=fixture_id, team_h=HOME_TEAM_ID, team_a=AWAY_TEAM_ID, finished=True,
+        team_h_difficulty=home_difficulty, team_a_difficulty=away_difficulty,
+    )
+
+
+def test_return_is_five_points_or_more() -> None:
+    rows = [_row(1, RETURN_POINTS_THRESHOLD), _row(2, RETURN_POINTS_THRESHOLD - 1),
+            _row(3, 12), _row(4, 2)]
+    assert player_return_rates(rows, {})[RETURN_RATE_FIELD] == 50
+
+
+def test_sub_appearances_are_left_out() -> None:
+    """A 20-minute cameo that scores still isn't a start, so it neither
+    counts as a return nor drags the rate down."""
+    starts = [_row(fixture, 2) for fixture in range(1, 4)]
+    cameo = _row(4, 8, starts=0)
+    assert player_return_rates([*starts, cameo], {})[RETURN_RATE_FIELD] == 0
+
+
+def test_rate_is_blank_below_minimum_starts() -> None:
+    rows = [_row(fixture, 10) for fixture in range(1, MIN_STARTS_FOR_RATE)]
+    assert player_return_rates(rows, {})[RETURN_RATE_FIELD] is None
+
+
+def test_rate_rounds_to_whole_percent() -> None:
+    rows = [_row(1, 6), _row(2, 1), _row(3, 1)]
+    assert player_return_rates(rows, {})[RETURN_RATE_FIELD] == 33
+
+
+def test_easy_and_hard_use_the_players_own_side() -> None:
+    """Home rows read the home difficulty and away rows the away one; a
+    difficulty of 3 counts in neither bucket."""
+    fixtures = {
+        1: _fixture(1, EASY, HARD), 2: _fixture(2, EASY, HARD), 3: _fixture(3, EASY, HARD),
+        4: _fixture(4, EASY, HARD), 5: _fixture(5, EASY, HARD), 6: _fixture(6, EASY, HARD),
+        7: _fixture(7, NEUTRAL, NEUTRAL),
+    }
+    rows = [
+        _row(1, 10), _row(2, 6), _row(3, 1),
+        _row(4, 1, was_home=False), _row(5, 1, was_home=False), _row(6, 7, was_home=False),
+        _row(7, 9),
+    ]
+    rates = player_return_rates(rows, fixtures)
+    assert rates[RETURN_RATE_EASY_FIELD] == 67
+    assert rates[RETURN_RATE_HARD_FIELD] == 33
+    assert rates[RETURN_RATE_FIELD] == 57
+
+
+def test_unknown_fixture_counts_overall_only() -> None:
+    rows = [_row(fixture, 6) for fixture in range(1, 4)]
+    rates = player_return_rates(rows, {})
+    assert rates[RETURN_RATE_FIELD] == 100
+    assert rates[RETURN_RATE_EASY_FIELD] is None
+    assert rates[RETURN_RATE_HARD_FIELD] is None
+
+
+def test_return_rate_columns_align_with_ids() -> None:
+    columns = return_rate_columns({
+        7: {RETURN_RATE_FIELD: 50, RETURN_RATE_EASY_FIELD: None, RETURN_RATE_HARD_FIELD: 20},
+        3: {RETURN_RATE_FIELD: 10, RETURN_RATE_EASY_FIELD: 40, RETURN_RATE_HARD_FIELD: None},
+    })
+    assert columns == {
+        "ids": [7, 3],
+        "stats": {
+            RETURN_RATE_FIELD: [50, 10],
+            RETURN_RATE_EASY_FIELD: [None, 40],
+            RETURN_RATE_HARD_FIELD: [20, None],
+        },
+    }

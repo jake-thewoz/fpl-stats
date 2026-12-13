@@ -55,10 +55,12 @@ from compute import (
     history_row_to_ddb_item,
     parse_element_summary,
     player_history_pk,
+    player_return_rates,
+    return_rate_columns,
 )
 from ddb_prune import prune_partition, sort_keys_by_partition
 from fpl_session import make_fpl_session
-from schemas import SCHEMA_VERSION, Bootstrap
+from schemas import PLAYER_RETURNS_KEY, SCHEMA_VERSION, Bootstrap, Fixture
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -93,12 +95,27 @@ def _read_player_ids(table: Any) -> list[int]:
     return [p.id for p in bootstrap.players]
 
 
+def _read_fixtures_by_id(table: Any) -> dict[int, Fixture]:
+    """Fixtures only feed the easy/hard return-rate split, so a missing
+    item blanks that split rather than failing the history ingest."""
+    item = table.get_item(Key={"pk": "fpl#fixtures", "sk": "latest"}).get("Item")
+    if not item:
+        log.warning("fpl#fixtures / latest missing: easy/hard return rates left blank")
+        return {}
+    fixtures = [Fixture.model_validate(f) for f in item["data"]]
+    return {fixture.id: fixture for fixture in fixtures}
+
+
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     table_name = os.environ["CACHE_TABLE_NAME"]
     table = boto3.resource("dynamodb").Table(table_name)
     session = make_fpl_session()
 
     player_ids = _read_player_ids(table)
+    fixtures_by_id = _read_fixtures_by_id(table)
+    # Only players fetched this run get rates; one that failed shows blank
+    # until the next run rather than a stale figure.
+    return_rates_by_player: dict[int, dict[str, int | None]] = {}
     fetched_at = datetime.now(timezone.utc).isoformat()
     stored_sort_keys = sort_keys_by_partition(table, PLAYER_HISTORY_PK_PREFIX)
 
@@ -145,6 +162,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 counts["stale_rows_deleted"] += prune_partition(
                     batch, pk, stored_sort_keys.get(pk, set()), written_sort_keys
                 )
+                return_rates_by_player[player_id] = player_return_rates(
+                    parsed.history, fixtures_by_id
+                )
                 counts["players_succeeded"] += 1
             except Exception:
                 # Log the offender + continue. Failed_ids is reported in
@@ -153,6 +173,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 counts["errors"] += 1
                 failed_ids.append(player_id)
             time.sleep(INTER_CALL_DELAY_SECONDS)
+
+        batch.put_item(Item={
+            **PLAYER_RETURNS_KEY,
+            "schema_version": SCHEMA_VERSION,
+            "fetched_at": fetched_at,
+            "data": return_rate_columns(return_rates_by_player),
+        })
 
         # An empty bootstrap would make every stored player look departed.
         if player_ids:

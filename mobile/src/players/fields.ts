@@ -33,6 +33,9 @@ const fmtPer90 = (v: number | null): string =>
 const fmtPrice = (v: number | null): string => (v == null ? '—' : `£${v.toFixed(1)}`);
 const fmtInt = (v: number | null): string => (v == null ? '—' : String(v));
 const fmtPercent = (v: number | null): string => (v == null ? '—' : `${v.toFixed(1)}%`);
+// Return rates come from a dozen or so starts, so a decimal would be noise.
+const fmtWholePercent = (v: number | null): string =>
+  v == null ? '—' : `${Math.round(v)}%`;
 // Cost change: signed £m delta. +0.1 / -0.2 / 0.0
 const fmtCostChange = (v: number | null): string => {
   if (v == null) return '—';
@@ -266,6 +269,27 @@ const STAT_FIELD_SPECS: Record<PlayerStatKey, StatFieldSpec> = {
     shortLabel: 'Val S',
     description: 'Total points divided by price: season points per million.',
     format: fmtNumber,
+  },
+  return_rate: {
+    label: 'Return rate',
+    shortLabel: 'Ret%',
+    description:
+      'Share of his starts this season where he scored 5+ points, roughly a goal, assist or clean sheet. Blank under 3 starts.',
+    format: fmtWholePercent,
+  },
+  return_rate_easy: {
+    label: 'Return rate vs easy opponents',
+    shortLabel: 'Ret% easy',
+    description:
+      'Return rate in starts against opponents FPL rates easy (difficulty 2 or lower). Blank under 3 such starts.',
+    format: fmtWholePercent,
+  },
+  return_rate_hard: {
+    label: 'Return rate vs hard opponents',
+    shortLabel: 'Ret% hard',
+    description:
+      'Return rate in starts against opponents FPL rates hard (difficulty 4 or higher). Blank under 3 such starts.',
+    format: fmtWholePercent,
   },
 };
 
@@ -526,6 +550,9 @@ export const FIELD_GROUPS: readonly FieldGroup[] = [
       FIELD_DEFS.bonus,
       FIELD_DEFS.bps,
       FIELD_DEFS.dreamteam_count,
+      FIELD_DEFS.return_rate,
+      FIELD_DEFS.return_rate_easy,
+      FIELD_DEFS.return_rate_hard,
     ],
   },
   {
@@ -641,6 +668,7 @@ type ColumnHeat =
  */
 const XP_H3_GAMEWEEKS = 3;
 const XP_H5_GAMEWEEKS = 5;
+const RETURN_RATE_HEAT_CEILING = 65;
 
 const COLUMN_HEAT: Partial<Record<FieldKey, ColumnHeat>> = {
   xp: { kind: 'rate', ceiling: HEAT_CEILING.expectedPoints },
@@ -680,6 +708,10 @@ const COLUMN_HEAT: Partial<Record<FieldKey, ColumnHeat>> = {
   threat: { kind: 'seasonTotal', ceilingPerGameweek: 30 },
   value_form: { kind: 'rate', ceiling: 1.2 },
   value_season: { kind: 'seasonTotal', ceilingPerGameweek: 0.5 },
+  // The best returners in a season sit around two starts in three.
+  return_rate: { kind: 'rate', ceiling: RETURN_RATE_HEAT_CEILING },
+  return_rate_easy: { kind: 'rate', ceiling: RETURN_RATE_HEAT_CEILING },
+  return_rate_hard: { kind: 'rate', ceiling: RETURN_RATE_HEAT_CEILING },
 };
 
 /**
@@ -707,11 +739,17 @@ export function gameweeksPlayedBefore(xpGameweek: number | null): number | null 
 /** Defaults a brand-new install gets. Picked to emphasise xP — the
  *  newest signal, what the unified rebuild is for — and the fixture run
  *  that drives it. */
-export const DEFAULT_COLUMNS: FieldKey[] = ['xp', 'fixtures', 'form', 'price'];
+export const DEFAULT_COLUMNS: FieldKey[] = [
+  'xp',
+  'fixtures',
+  'form',
+  'return_rate',
+  'price',
+];
 
 /** Columns added to the defaults after release, oldest first. Each is
  *  added once to columns a user saved before it existed; removing it
  *  afterwards sticks. */
-export const INTRODUCED_COLUMNS: FieldKey[] = ['fixtures'];
+export const INTRODUCED_COLUMNS: FieldKey[] = ['fixtures', 'return_rate'];
 
 export const DEFAULT_SORT = { field: 'xp' as FieldKey, dir: 'desc' as SortDir };

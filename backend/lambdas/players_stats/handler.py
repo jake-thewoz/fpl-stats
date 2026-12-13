@@ -2,7 +2,8 @@
 
 Serves the cached ``fpl#player_stats`` item: the FPL stats beyond those on
 /players, one list per stat aligned with ``ids``. Ingest already stores
-them in API units, so this handler only reads and encodes.
+them in API units, so this handler only reads and encodes. The weekly
+``fpl#player_returns`` columns (return rates) are merged in alongside.
 
 The full response is ~100 KB of JSON and HTTP APIs don't compress, so it
 gzips the body itself when the client accepts it.
@@ -19,7 +20,7 @@ from typing import Any
 
 import boto3
 
-from schemas import PLAYER_STATS_SCHEMA_VERSION
+from schemas import PLAYER_RETURNS_KEY, PLAYER_STATS_SCHEMA_VERSION
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -61,6 +62,17 @@ def _response(
     }
 
 
+def _merge_columns(ids: list[int], stats: dict[str, list], extra: dict) -> None:
+    """Add ``extra``'s columns to ``stats``, realigned to ``ids``. Players
+    the extra item lacks (new signings, failed fetches) get None."""
+    position_by_id = {player_id: index for index, player_id in enumerate(extra["ids"])}
+    for field, values in extra["stats"].items():
+        stats[field] = [
+            values[position_by_id[player_id]] if player_id in position_by_id else None
+            for player_id in ids
+        ]
+
+
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     table_name = os.environ["CACHE_TABLE_NAME"]
     table = boto3.resource("dynamodb").Table(table_name)
@@ -81,6 +93,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         })
 
     data = _to_json_number(item["data"])
+    # Return rates are an extra: without them the other stats still serve.
+    returns_item = table.get_item(Key=PLAYER_RETURNS_KEY).get("Item")
+    if returns_item:
+        _merge_columns(data["ids"], data["stats"], _to_json_number(returns_item["data"]))
     return _response(
         200,
         {

@@ -52,7 +52,7 @@ Stack outputs: `ApiBaseUrl`, `CacheTableName`, `SnapshotsBucketName`, `IngestFpl
 | Lambda | Schedule (UTC) | Memory / timeout | What it does |
 | --- | --- | --- | --- |
 | `ingest_fpl` | every 30 min | 256 MB / 60 s | Fetches `bootstrap-static` and `fixtures` (both or nothing). Writes raw JSON to S3 first, then a slim pydantic-validated subset to `fpl#bootstrap` and `fpl#fixtures`, plus the extra per-player stats to `fpl#player_stats`. |
-| `ingest_player_history` | Sun 02:00 | 256 MB / 5 min | Calls `element-summary/{id}` for every player (~700, 50 ms apart). Replaces each player's history rows and deletes ids no longer in bootstrap, which is how the yearly id renumbering is handled (#158). |
+| `ingest_player_history` | Sun 02:00 | 256 MB / 5 min | Calls `element-summary/{id}` for every player (~700, 50 ms apart). Replaces each player's history rows and deletes ids no longer in bootstrap, which is how the yearly id renumbering is handled (#158). Also writes each player's return rates to `fpl#player_returns` (#266). |
 | `analyze_player_form` | daily 04:00 | 256 MB / 60 s | Rolling form over the last 5 GWs and difficulty of the next 5 fixtures (FPL's difficulty rating; ClubELO was dropped in #167). Still calls FPL's `event/{gw}/live` directly (#150). |
 | `analyze_player_xp_v2` | daily 04:30 and 16:00 | 512 MB / 60 s | The 16:00 run catches injury flags FPL updates after Friday press conferences, before evening deadlines (#260). Skips if any match kicked off in the last 2 hours (`match_window.py`). Otherwise scans ~21k history rows and writes xP for the next 5 gameweeks whose deadline is still ahead. See [xP model](xp-model.md). |
 
@@ -67,6 +67,7 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 | `fpl#bootstrap` | `latest` | `ingest_fpl` | almost everything | ≤ 30 min |
 | `fpl#fixtures` | `latest` | `ingest_fpl` | `gameweek_current`, `fixtures_upcoming`, match-window guard, analyzers, transfers | ≤ 30 min |
 | `fpl#player_stats` | `latest` | `ingest_fpl` | `players_stats` | ≤ 30 min |
+| `fpl#player_returns` | `latest` | `ingest_player_history` | `players_stats` | weekly |
 | `fpl#player_history#{id}` | `gw#{round:03d}#fixture#{fixture}`, `season_summary#{season}` | `ingest_player_history` | xP analyzer, transfers, offline fit scripts | weekly |
 | `analytics#player_form` | `{player_id}` | `analyze_player_form` | `analytics_player_form`, transfers | daily |
 | `analytics#player_xp_v2` | `{player_id}` | `analyze_player_xp_v2` | `analytics_players_xp`, transfers | daily |
@@ -79,6 +80,7 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 Things worth knowing:
 
 - `fpl#player_stats` holds the ~34 FPL per-player stats that aren't on `fpl#bootstrap` (cards, saves, xGI, ICT parts, transfers, …), stored columnar (`ids` plus one list per stat) and already in API units. They live apart because adding them to the bootstrap item would push it past DynamoDB's 400 KB item limit; it has its own `PLAYER_STATS_SCHEMA_VERSION`. `/players/stats` gzips its response when the client accepts it, since HTTP APIs don't compress.
+- `fpl#player_returns` holds each player's **return rate**: the share of his starts this season worth 5+ points, overall and against easy (FPL difficulty ≤ 2) and hard (≥ 4) opponents. Whole-number percentages, null under 3 starts. It's columnar like `fpl#player_stats`, and `/players/stats` merges its columns in, so the app sees them as three more stats. If the item is missing, the other stats still serve.
 - `fpl#bootstrap` is the one item nearly every Lambda reads. Its gameweek **deadlines** decide "current" and "next" everywhere (#173, #174), rather than FPL's `is_current` flag, which reaches the cache up to 30 minutes late.
 - The zero-padded round in history sort keys (`gw#007`) keeps them in numeric order.
 - Cache-aside items carry both `expires_at` (checked in code) and `ttl` (DynamoDB's background deletion, which can lag by days).

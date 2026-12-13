@@ -14,6 +14,7 @@ os.environ.setdefault("CACHE_TABLE_NAME", "test-cache-table")
 import handler  # noqa: E402
 from handler import PLAYER_STATS_KEY, lambda_handler  # noqa: E402
 from schemas import (  # noqa: E402
+    PLAYER_RETURNS_KEY,
     PLAYER_STATS_FIELDS,
     PLAYER_STATS_SCHEMA_VERSION,
     PlayerStats,
@@ -67,10 +68,22 @@ def mock_table():
         yield table
 
 
-def _wire(table: MagicMock, item: dict | None) -> None:
+def _returns_item(ids: list[int], return_rate: list) -> dict:
+    return _as_dynamodb({
+        **PLAYER_RETURNS_KEY,
+        "data": {"ids": ids, "stats": {"return_rate": return_rate}},
+    })
+
+
+def _wire(table: MagicMock, item: dict | None, returns_item: dict | None = None) -> None:
+    items = {
+        tuple(PLAYER_STATS_KEY.values()): item,
+        tuple(PLAYER_RETURNS_KEY.values()): returns_item,
+    }
+
     def side_effect(*, Key: dict):
-        assert Key == PLAYER_STATS_KEY
-        return {"Item": item} if item is not None else {}
+        found = items[tuple(Key.values())]
+        return {"Item": found} if found is not None else {}
     table.get_item.side_effect = side_effect
 
 
@@ -160,3 +173,23 @@ def test_schema_mismatch_is_503(mock_table):
     assert body["error"] == "schema version mismatch"
     assert body["expected"] == PLAYER_STATS_SCHEMA_VERSION
     assert body["stored"] == stale_version
+
+
+def test_return_rates_merge_aligned_to_ids(mock_table):
+    """The returns item lists players in its own order and may lack some;
+    its columns are realigned to /players/stats ids, None where missing."""
+    _wire(mock_table, _stats_item(), _returns_item([1, 999], [40, 70]))
+
+    stats = json.loads(lambda_handler(_event(), None)["body"])["stats"]
+
+    assert stats["return_rate"] == [None, 40]
+    assert set(stats) == {*PLAYER_STATS_FIELDS, "return_rate"}
+
+
+def test_missing_return_rates_still_serve_stats(mock_table):
+    _wire(mock_table, _stats_item(), None)
+
+    result = lambda_handler(_event(), None)
+
+    assert result["statusCode"] == 200
+    assert "return_rate" not in json.loads(result["body"])["stats"]
