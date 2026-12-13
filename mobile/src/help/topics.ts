@@ -323,6 +323,11 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           'Worked out from finished matches, so a result appears shortly after the final whistle.',
         entries: [
           {
+            term: 'Ladder',
+            meaning:
+              'One row per point, so empty rows are real gaps between clubs. Tap a row to shade the clubs within one win (strong) and two wins (faint): mint above for where wins could take you, coral below for who could catch you.',
+          },
+          {
             term: 'Points spread',
             meaning:
               'Every club placed on one line by points, so you can see how far apart they really are. Clubs level on points stack up.',
