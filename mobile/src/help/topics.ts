@@ -20,7 +20,7 @@ export type HelpSection = {
   entries: readonly HelpEntry[];
 };
 
-export type HelpTopicKey = 'myTeam' | 'players' | 'transfers' | 'friends';
+export type HelpTopicKey = 'myTeam' | 'players' | 'transfers' | 'friends' | 'league';
 
 export type HelpTopic = {
   title: string;
@@ -314,6 +314,34 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
       },
     ],
   },
+  league: {
+    title: 'League',
+    sections: [
+      {
+        title: 'The Premier League table',
+        intro:
+          'Worked out from finished matches, so a result appears shortly after the final whistle.',
+        entries: [
+          {
+            term: 'Points spread',
+            meaning:
+              'Every club placed on one line by points, so you can see how far apart they really are. Clubs level on points stack up.',
+          },
+          { term: 'P', meaning: 'Matches played.' },
+          { term: 'GD', meaning: 'Goal difference: goals scored minus goals conceded.' },
+          {
+            term: 'Last 5',
+            meaning:
+              'The five most recent results, oldest on the left: win, draw or loss.',
+          },
+          {
+            term: 'Coloured edge',
+            meaning: 'Mint for the top four places, coral for the bottom three.',
+          },
+        ],
+      },
+    ],
+  },
 };
 
 /** Sections several tabs share, so the full guide explains them once,
@@ -330,4 +358,5 @@ export const ALL_HELP_TOPICS: readonly HelpTopic[] = [
   HELP_TOPICS.players,
   HELP_TOPICS.transfers,
   HELP_TOPICS.friends,
+  HELP_TOPICS.league,
 ];

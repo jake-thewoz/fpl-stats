@@ -45,13 +45,14 @@ export function makeLinking(
       screens: {
         Onboarding: 'welcome',
         Gameweek: 'gameweek',
+        Settings: 'settings',
         Main: {
           screens: {
             MyTeamTab: { screens: { MyTeam: '' } },
             PlayersTab: { screens: { Players: 'players' } },
             TransfersTab: { screens: { Transfers: 'transfers' } },
             FriendsTab: FRIENDS_PATHS,
-            SettingsTab: { screens: { Settings: 'settings' } },
+            LeagueTab: { screens: { League: 'league' } },
           },
         },
       },

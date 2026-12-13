@@ -254,6 +254,10 @@ class Fixture(BaseModel):
     team_h_score: int | None = None
     team_a_score: int | None = None
     finished: bool
+    # Set at the final whistle; ``finished`` waits until FPL confirms the
+    # whole gameweek's bonus, often a day or more later. Optional so older
+    # cached rows still parse.
+    finished_provisional: bool | None = None
     started: bool | None = None
     # FPL's pre-computed 1-5 fixture difficulty per side. Optional so older
     # cached rows still parse; the analyzer degrades gracefully when absent.

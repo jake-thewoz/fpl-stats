@@ -17,7 +17,7 @@ import { awardsByTeam, type AwardKind, type LoadedTeam } from './summary';
 import { useFocusedTeamId } from '../../hooks/useFocusedTeamId';
 import { HeaderButton } from '../../components/HeaderButton';
 import { HelpButton } from '../../help/HelpButton';
-import { HEADER_EDGE_INSET } from '../../navigation/stacks/headerOptions';
+import { TabHeaderActions } from '../../navigation/stacks/headerOptions';
 import { LoadingView } from '../../components/LoadingView';
 import { PullToRefresh } from '../../components/PullToRefresh';
 import { formatInt, formatRank } from '../../format/rank';
@@ -76,13 +76,13 @@ export default function FriendsScreen({ navigation }: Props) {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <View style={styles.headerActions}>
+        <TabHeaderActions>
           <HelpButton topic="friends" />
           <HeaderButton
             label="Manage"
             onPress={() => navigation.navigate('ManageFriends')}
           />
-        </View>
+        </TabHeaderActions>
       ),
     });
   }, [navigation, styles]);
@@ -192,7 +192,7 @@ export default function FriendsScreen({ navigation }: Props) {
         onAddFriend={() => navigation.navigate('AddFriend')}
         // Settings lives on a sibling tab — go via the parent tab
         // navigator rather than trying to navigate within Friends stack.
-        onOpenSettings={() => navigation.getParent()?.navigate('SettingsTab')}
+        onOpenSettings={() => navigation.getParent()?.navigate('Settings')}
       />
     );
   }
@@ -629,12 +629,6 @@ const TAG_FONT_SIZE = 10;
 
 const makeStyles = (colors: Colors) =>
   StyleSheet.create({
-    headerActions: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.lg,
-      paddingEnd: HEADER_EDGE_INSET,
-    },
     listContent: { paddingBottom: spacing.xxxl, backgroundColor: colors.background },
     emptyWrap: {
       flex: 1,

@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { fetchEntry } from '../api/entry';
 import { fetchEntryGameweek } from '../api/entryGameweek';
 import { fetchFixturesUpcoming } from '../api/fixturesUpcoming';
+import { fetchLeagueTable } from '../api/leagueTable';
 import { fetchGameweekCurrent } from '../api/gameweekCurrent';
 import { fetchGameweekLive } from '../api/gameweekLive';
 import { fetchPlayers } from '../api/players';
@@ -44,6 +45,13 @@ export const fixturesUpcomingQuery = () =>
   queryOptions({
     queryKey: ['fixturesUpcoming'],
     queryFn: ({ signal }) => fetchFixturesUpcoming(signal),
+    staleTime: INGESTED_STALE_MS,
+  });
+
+export const leagueTableQuery = () =>
+  queryOptions({
+    queryKey: ['leagueTable'],
+    queryFn: ({ signal }) => fetchLeagueTable(signal),
     staleTime: INGESTED_STALE_MS,
   });
 

@@ -13,11 +13,12 @@
  *     │    ├─ PlayersTab   -> PlayersStack   (Players)
  *     │    ├─ TransfersTab -> TransfersStack (Transfers)
  *     │    ├─ FriendsTab   -> FriendsStack   (Friends, FriendTeam, ManageFriends, AddFriend, ImportLeague)
- *     │    └─ SettingsTab  -> SettingsStack  (Settings)
- *     └─ Gameweek     (fixtures, opened from the banner on every tab)
+ *     │    └─ LeagueTab    -> LeagueStack    (League)
+ *     ├─ Gameweek     (fixtures, opened from the banner on every tab)
+ *     └─ Settings     (opened from the gear in every tab's header)
  *
- * Gameweek sits above the tabs so the banner pushes it over whichever tab
- * is open and back returns there. Inside one tab's stack, opening it from
+ * Gameweek and Settings sit above the tabs so the banner or gear pushes
+ * them over whichever tab is open and back returns there. Inside one tab's stack, opening it from
  * another tab would switch tabs first, leaving nothing to go back to.
  */
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -48,8 +49,8 @@ export type FriendsStackParamList = {
   ImportLeague: undefined;
 };
 
-export type SettingsStackParamList = {
-  Settings: undefined;
+export type LeagueStackParamList = {
+  League: undefined;
 };
 
 export type MainTabParamList = {
@@ -57,13 +58,14 @@ export type MainTabParamList = {
   PlayersTab: NavigatorScreenParams<PlayersStackParamList>;
   TransfersTab: NavigatorScreenParams<TransfersStackParamList>;
   FriendsTab: NavigatorScreenParams<FriendsStackParamList>;
-  SettingsTab: NavigatorScreenParams<SettingsStackParamList>;
+  LeagueTab: NavigatorScreenParams<LeagueStackParamList>;
 };
 
 export type RootStackParamList = {
   Onboarding: undefined;
   Main: NavigatorScreenParams<MainTabParamList>;
   Gameweek: undefined;
+  Settings: undefined;
 };
 
 // Per-screen prop helpers. Cross-tab navigation (e.g. MyTeam's NoTeamId
@@ -111,10 +113,8 @@ export type ImportLeagueScreenProps = NativeStackScreenProps<
   FriendsStackParamList,
   'ImportLeague'
 >;
-export type SettingsScreenProps = NativeStackScreenProps<
-  SettingsStackParamList,
-  'Settings'
->;
+export type LeagueScreenProps = NativeStackScreenProps<LeagueStackParamList, 'League'>;
+export type SettingsScreenProps = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 export type OnboardingScreenProps = NativeStackScreenProps<
   RootStackParamList,
   'Onboarding'

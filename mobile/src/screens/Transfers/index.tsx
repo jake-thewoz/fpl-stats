@@ -73,7 +73,7 @@ export default function TransfersScreen({ navigation }: TransfersScreenProps) {
   if (teamId === null) {
     return (
       <NoTeamIdState
-        onOpenSettings={() => navigation.getParent()?.navigate('SettingsTab')}
+        onOpenSettings={() => navigation.getParent()?.navigate('Settings')}
       />
     );
   }
