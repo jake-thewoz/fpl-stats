@@ -72,6 +72,16 @@ def test_results_are_oldest_first_by_kickoff() -> None:
     assert rows["ARS"]["results"] == [LOSS, DRAW, WIN]
 
 
+def test_scores_line_up_with_results_from_each_side() -> None:
+    rows = _by_code(league_table(TEAMS, [
+        _fixture(2, VILLA, ARSENAL, 1, 3, kickoff="2026-08-23T14:00:00Z"),
+        _fixture(1, ARSENAL, BRENTFORD, 0, 1, kickoff="2026-08-16T14:00:00Z"),
+    ]))
+    assert rows["ARS"]["scores"] == [[0, 1], [3, 1]]
+    assert rows["AVL"]["scores"] == [[1, 3]]
+    assert rows["BRE"]["scores"] == [[1, 0]]
+
+
 def test_match_counts_from_the_final_whistle() -> None:
     """FPL sets ``finished`` only once the gameweek's bonus is confirmed;
     the table shouldn't wait for that."""

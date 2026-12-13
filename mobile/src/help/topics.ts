@@ -328,6 +328,16 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
               'One row per point, so empty rows are real gaps between clubs. Tap a row to shade the clubs within one win (strong) and two wins (faint): mint above for where wins could take you, coral below for who could catch you.',
           },
           {
+            term: 'Form',
+            meaning:
+              "Each club's goals scored per game (across) against goals conceded per game (down, so the top is tight at the back), over the last few games. Change the window with − and +. The dashed lines are the league average, and the corners are coloured like the legend: tap a colour to see what it means.",
+          },
+          {
+            term: 'Movers and arrows',
+            meaning:
+              "Form opens on the three biggest risers and fallers: the clubs whose goal difference per game changed most against the same number of games before. Arrows run from where they were to where they are now, mint for better and coral for worse. Tap a club, on the chart or in the row of shirts, to follow it instead. A * means there were fewer earlier games to compare with than the window's length.",
+          },
+          {
             term: 'Points spread',
             meaning:
               'Every club placed on one line by points, so you can see how far apart they really are. Clubs level on points stack up.',
