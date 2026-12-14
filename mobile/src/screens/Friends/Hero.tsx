@@ -1,30 +1,12 @@
 /**
- * The swipeable card at the top of Friends. Each page answers a different
- * question, so none repeats another:
- *
- * 1. Score strip: how did everyone do this gameweek?
- * 2. Season spotlights: who stands out over the season?
- * 3. You vs friends: how did you do against the people you know?
- *
- * Pages without enough data (fewer than two loaded teams, or your own
- * team missing) are left out, and the whole hero hides when none remain.
+ * The card at the top of Friends: everyone's score this gameweek on one
+ * line, with your friends' average marked. Hidden until at least two teams
+ * have loaded.
  */
-import { useCallback, useRef, useState } from 'react';
-import {
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
-import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
+import { StyleSheet, View } from 'react-native';
 import { HeroCard, HERO_SECONDARY_OPACITY } from '../../components/HeroCard';
 import { stripPercent } from '../../components/stripScale';
 import { Text } from '../../components/Text';
-import type { Entry } from '../../api/entry';
-import { formatInt, formatRank } from '../../format/rank';
 import {
   fontRole,
   fontSize,
@@ -36,13 +18,10 @@ import {
 import {
   gameweekSummary,
   shortManagerName,
-  spotlights,
   type GameweekSummary,
   type LoadedTeam,
-  type Spotlight,
 } from './summary';
 
-/** Fixed so every page is the same height and swiping doesn't jump. */
 const HERO_HEIGHT = 150;
 const PIN_SIZE = 22;
 /** Beyond this many teams the strip only labels you and the extremes,
@@ -52,12 +31,9 @@ const AVERAGE_TICK_WIDTH = 2;
 const AVERAGE_TICK_HEIGHT = 24;
 const RAIL_HEIGHT = 2;
 const TRACK_HEIGHT = 76;
-const DOT_SIZE = 6;
-/** One-off sizes below and above the type scale: two-letter initials
- *  inside a 22px pin, and the headline difference on the versus card. */
+/** One-off size below the type scale: two-letter initials inside a
+ *  22px pin. */
 const PIN_INITIALS_SIZE = 9;
-const VERSUS_NUMBER_SIZE = 44;
-const ACTIVE_DOT_WIDTH = 16;
 // Small uppercase labels need a little tracking to stay legible.
 const CAPS_LETTER_SPACING = 0.6;
 // The rail and average tick are white at reduced strength, so they read
@@ -69,94 +45,15 @@ const PIN_FILL = 'rgba(255, 255, 255, 0.92)';
 type Props = {
   teams: readonly LoadedTeam[];
   gameweek: number | null;
-  /** Short name of an entry's favourite club, if it has one. */
-  favouriteClub: (entry: Entry) => string | null;
 };
 
-type Page = { key: string; render: () => React.ReactNode };
-
-export function FriendsHero({ teams, gameweek, favouriteClub }: Props) {
+export function FriendsHero({ teams, gameweek }: Props) {
   const styles = useThemedStyles(makeStyles);
   const summary = gameweekSummary(teams);
-  const cards = spotlights(teams);
-
-  const pages: Page[] = [];
-  if (summary) {
-    pages.push({
-      key: 'strip',
-      render: () => (
-        <ScoreStrip summary={summary} gameweek={gameweek} teamCount={teams.length} />
-      ),
-    });
-  }
-  if (cards.length > 0) {
-    pages.push({
-      key: 'spotlights',
-      render: () => <Spotlights cards={cards} favouriteClub={favouriteClub} />,
-    });
-  }
-  if (summary?.myPoints != null && summary.friendsAverage != null) {
-    pages.push({
-      key: 'versus',
-      render: () => (
-        <Versus
-          myPoints={summary.myPoints ?? 0}
-          friendsAverage={summary.friendsAverage ?? 0}
-          summary={summary}
-        />
-      ),
-    });
-  }
-
-  const [pageWidth, setPageWidth] = useState(0);
-  const [activePage, setActivePage] = useState(0);
-  const scrollRef = useRef<ScrollView>(null);
-  const onLayout = useCallback((e: LayoutChangeEvent) => {
-    const width = e.nativeEvent.layout.width;
-    setPageWidth((previous) => (previous === width ? previous : width));
-  }, []);
-  const onScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (pageWidth === 0) return;
-      setActivePage(Math.round(e.nativeEvent.contentOffset.x / pageWidth));
-    },
-    [pageWidth],
-  );
-  const goToPage = (index: number) =>
-    scrollRef.current?.scrollTo({ x: index * pageWidth, animated: true });
-
-  if (pages.length === 0) return null;
-
+  if (!summary) return null;
   return (
-    <View style={styles.container} onLayout={onLayout}>
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-      >
-        {pages.map((page) => (
-          <View key={page.key} style={[styles.page, { width: pageWidth }]}>
-            {page.render()}
-          </View>
-        ))}
-      </ScrollView>
-      {pages.length > 1 ? (
-        <View style={styles.dots}>
-          {pages.map((page, index) => (
-            <Pressable
-              key={page.key}
-              onPress={() => goToPage(index)}
-              hitSlop={spacing.md}
-              accessibilityRole="button"
-              accessibilityLabel={`Show card ${index + 1} of ${pages.length}`}
-              style={[styles.dot, index === activePage && styles.activeDot]}
-            />
-          ))}
-        </View>
-      ) : null}
+    <View style={styles.container}>
+      <ScoreStrip summary={summary} gameweek={gameweek} teamCount={teams.length} />
     </View>
   );
 }
@@ -235,84 +132,6 @@ function ScoreStrip({
   );
 }
 
-const SPOTLIGHT_LABELS: Record<Spotlight['kind'], string> = {
-  bestRank: 'Best rank',
-  biggestSquad: 'Squad value',
-  mostTransfers: 'Transfers',
-};
-
-function spotlightValue({ kind, value }: Spotlight): string {
-  if (kind === 'bestRank') return formatRank(value);
-  if (kind === 'biggestSquad') return `£${value.toFixed(1)}`;
-  return formatInt(value);
-}
-
-function Spotlights({
-  cards,
-  favouriteClub,
-}: {
-  cards: readonly Spotlight[];
-  favouriteClub: (entry: Entry) => string | null;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  return (
-    <View style={styles.spotlights}>
-      {cards.map((card) => {
-        const club = favouriteClub(card.team.entry);
-        return (
-          <View key={card.kind} style={styles.spotlight}>
-            <Text style={styles.spotlightLabel} numberOfLines={1}>
-              {SPOTLIGHT_LABELS[card.kind]}
-            </Text>
-            <Text style={styles.spotlightValue} numberOfLines={1}>
-              {spotlightValue(card)}
-            </Text>
-            <View style={styles.spotlightWho}>
-              {club ? (
-                <ClubShirt teamShort={club} size={CLUB_SHIRT_SIZE.listRow} />
-              ) : null}
-              <Text style={styles.spotlightName} numberOfLines={1}>
-                {card.team.isMe ? 'You' : shortManagerName(card.team.entry)}
-              </Text>
-            </View>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function Versus({
-  myPoints,
-  friendsAverage,
-  summary,
-}: {
-  myPoints: number;
-  friendsAverage: number;
-  summary: GameweekSummary;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const difference = myPoints - friendsAverage;
-  const direction = difference >= 0 ? 'above' : 'below';
-  const topIsMe = summary.top.team.isMe;
-  return (
-    <HeroCard style={[styles.card, styles.versusCard]}>
-      <Text style={styles.versusNumber}>{signed(difference)}</Text>
-      <View style={styles.versusText}>
-        <Text style={styles.versusSentence}>
-          You scored {myPoints} this gameweek, {Math.abs(difference).toFixed(1)}{' '}
-          {direction} your friends&apos; average of {friendsAverage.toFixed(1)}.
-        </Text>
-        <Text style={styles.heroFoot}>
-          {topIsMe
-            ? 'Top score among your friends. Nice week.'
-            : `Top score: ${shortManagerName(summary.top.team.entry)} with ${summary.top.points}.`}
-        </Text>
-      </View>
-    </HeroCard>
-  );
-}
-
 function signed(value: number): string {
   // A real minus sign, which lines up with the plus in Sora.
   return `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(1)}`;
@@ -320,10 +139,13 @@ function signed(value: number): string {
 
 const makeStyles = (colors: Colors) =>
   StyleSheet.create({
-    container: { paddingTop: spacing.md, paddingBottom: spacing.sm, gap: spacing.sm },
-    page: { paddingHorizontal: spacing.lg, height: HERO_HEIGHT },
+    container: {
+      paddingTop: spacing.md,
+      paddingBottom: spacing.sm,
+      paddingHorizontal: spacing.lg,
+    },
     card: {
-      flex: 1,
+      height: HERO_HEIGHT,
       borderRadius: radius.lg,
       paddingHorizontal: spacing.lg2,
       paddingVertical: spacing.lg,
@@ -399,61 +221,4 @@ const makeStyles = (colors: Colors) =>
       fontWeight: '700',
       color: colors.onHero,
     },
-
-    spotlights: { flex: 1, flexDirection: 'row', gap: spacing.md },
-    spotlight: {
-      flex: 1,
-      minWidth: 0,
-      borderRadius: radius.lg,
-      padding: spacing.lg,
-      justifyContent: 'space-between',
-      backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
-    },
-    spotlightLabel: {
-      fontSize: fontSize.xs,
-      fontWeight: '700',
-      letterSpacing: CAPS_LETTER_SPACING,
-      textTransform: 'uppercase',
-      color: colors.textMuted,
-    },
-    spotlightValue: {
-      ...fontRole.numeric,
-      // A step below the hero sizes so "£103.4" fits a third of a phone.
-      fontSize: fontSize.lg2,
-      fontWeight: '800',
-      color: colors.textPrimary,
-    },
-    spotlightWho: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    spotlightName: {
-      flexShrink: 1,
-      fontSize: fontSize.sm,
-      fontWeight: '600',
-      color: colors.textPrimary,
-    },
-
-    versusCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'flex-start',
-      gap: spacing.lg,
-    },
-    versusNumber: {
-      ...fontRole.numeric,
-      fontSize: VERSUS_NUMBER_SIZE,
-      fontWeight: '800',
-      color: colors.onHero,
-    },
-    versusText: { flex: 1, gap: spacing.sm },
-    versusSentence: { fontSize: fontSize.md, color: colors.onHero, fontWeight: '600' },
-
-    dots: { flexDirection: 'row', justifyContent: 'center', gap: spacing.sm },
-    dot: {
-      width: DOT_SIZE,
-      height: DOT_SIZE,
-      borderRadius: DOT_SIZE / 2,
-      backgroundColor: colors.textMuted,
-    },
-    activeDot: { width: ACTIVE_DOT_WIDTH, backgroundColor: colors.accent },
   });

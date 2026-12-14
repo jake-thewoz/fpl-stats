@@ -292,9 +292,19 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           { term: 'GW', meaning: 'Points scored in the current gameweek.' },
           { term: 'Total', meaning: 'Points scored this season.' },
           {
-            term: 'Cards at the top',
+            term: 'Card at the top',
             meaning:
-              "Swipe between them: everyone's score this gameweek on one line (you in mint, the tick is your friends' average), the season's standouts, and how you did against your friends' average.",
+              "Everyone's score this gameweek on one line: you in mint, and the tick is your friends' average.",
+          },
+          {
+            term: 'What decided the gameweek',
+            meaning:
+              "Under the card: the players behind the gap between you and your friends' average, or one friend if you pick them. Each player's number is the points he gained or lost you: his points × (how much you had him − how much they did), with captains counting double. They add up to the gap, counting points on the pitch before transfer hits, so it can differ slightly from the scores above; 'Other players' covers everyone not listed. Tap a player to see why.",
+          },
+          {
+            term: 'Who owns whom',
+            meaning:
+              "The group's most-owned players and who has them: mint is you, grey another manager, C a captain. Then the captain split, and the players only you own.",
           },
           {
             term: 'Tags',
