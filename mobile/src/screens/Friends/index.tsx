@@ -224,7 +224,6 @@ export default function FriendsScreen({ navigation }: Props) {
             name: team.isMe ? 'You' : (alias ?? team.entry.name),
             isMe: team.isMe,
             initials: managerInitials(team.entry),
-            score: team.entry.summary_event_points ?? 0,
             picks: picks.map((pick) => ({
               element: pick.element,
               multiplier: pick.multiplier,
@@ -291,20 +290,23 @@ export default function FriendsScreen({ navigation }: Props) {
         )
       }
       ListHeaderComponent={
-        <FriendsHero teams={loadedTeams} gameweek={gameweek ?? null} />
+        <>
+          <FriendsHero teams={loadedTeams} gameweek={gameweek ?? null} />
+          {gameweek != null && live && players ? (
+            <GameweekBreakdown
+              gameweek={gameweek}
+              managers={breakdownManagers}
+              playerOf={playerOf}
+              pointsOf={pointsOf}
+            />
+          ) : null}
+        </>
       }
       ListFooterComponent={
         friends?.length === 0 ? (
           <InviteFriends
             onAddFriend={() => navigation.navigate('AddFriend')}
             onImportLeague={() => navigation.navigate('ImportLeague')}
-          />
-        ) : gameweek != null && live && players ? (
-          <GameweekBreakdown
-            gameweek={gameweek}
-            managers={breakdownManagers}
-            playerOf={playerOf}
-            pointsOf={pointsOf}
           />
         ) : null
       }

@@ -19,8 +19,10 @@ export type ManagerPicks = {
   picks: readonly SquadPick[];
 };
 
-/** Rows the waterfall shows before folding the rest into one. */
-export const WATERFALL_ROWS = 8;
+/** The waterfall's biggest gains and biggest losses shown, each; the
+ *  rest fold into one row. Taking both sides keeps a week of many small
+ *  losses from hiding behind a few big gains. */
+export const WATERFALL_ROWS_PER_SIDE = 4;
 /** Players in the ownership grid. */
 export const OWNERSHIP_ROWS = 8;
 // Swings that round to zero would show as "0" rows.
@@ -79,19 +81,33 @@ export function playerSwings(
     .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
 }
 
+/** A squad's points from its picks: each player's points × multiplier.
+ *  Leaves out transfer hits, and uses the same live points as the
+ *  swings, so the two always agree. */
+export function squadPoints(
+  manager: ManagerPicks,
+  pointsOf: (element: number) => number,
+): number {
+  return manager.picks.reduce(
+    (sum, pick) => sum + pointsOf(pick.element) * pick.multiplier,
+    0,
+  );
+}
+
 export type Waterfall = {
-  /** The biggest swings, gains first then losses, each largest first. */
+  /** The biggest gains, largest first, then the biggest losses, smallest
+   *  first, so the running total climbs then falls. */
   rows: Swing[];
-  /** Everything not shown, so the rows and this add up to `gap`. It also
-   *  absorbs what picks can't see, like transfer hits. */
+  /** Everything not shown, so the rows and this add up to `gap`. */
   rest: number;
   gap: number;
 };
 
-/** `gap` is your score minus the comparison's (average) score, as FPL
- *  counts them, so the total matches the scores shown elsewhere. */
+/** `gap` is your `squadPoints` minus the comparison's average. */
 export function waterfall(swings: readonly Swing[], gap: number): Waterfall {
-  const rows = swings.slice(0, WATERFALL_ROWS).sort((a, b) => b.value - a.value);
+  const gains = swings.filter((s) => s.value > 0).slice(0, WATERFALL_ROWS_PER_SIDE);
+  const losses = swings.filter((s) => s.value < 0).slice(0, WATERFALL_ROWS_PER_SIDE);
+  const rows = [...gains, ...losses].sort((a, b) => b.value - a.value);
   const shown = rows.reduce((sum, row) => sum + row.value, 0);
   return { rows, rest: gap - shown, gap };
 }

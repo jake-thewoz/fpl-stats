@@ -18,6 +18,7 @@ import {
   onlyYouOwn,
   ownershipGrid,
   playerSwings,
+  squadPoints,
   waterfall,
   type ManagerPicks,
   type OwnershipMark,
@@ -27,8 +28,6 @@ import {
 export type BreakdownManager = ManagerPicks & {
   /** Two letters for the ownership grid's column heads. */
   initials: string;
-  /** This gameweek's score as FPL reports it. */
-  score: number;
 };
 
 export type BreakdownPlayer = { name: string; team: string };
@@ -57,7 +56,7 @@ const GRID_COUNT_WIDTH = 34;
 const CAPTAIN_BAR_HEIGHT = 22;
 const CAPTAIN_LABEL_MIN_MANAGERS = 2;
 
-/** "What decided the gameweek" below the friends table (#268): a
+/** "What decided the gameweek", between the hero and the friends table (#268): a
  *  waterfall of the players behind the gap between you and your friends
  *  (or one friend), who owns whom, captains, and your differentials. */
 export function GameweekBreakdown({ gameweek, managers, playerOf, pointsOf }: Props) {
@@ -75,8 +74,12 @@ export function GameweekBreakdown({ gameweek, managers, playerOf, pointsOf }: Pr
 
   const result = useMemo(() => {
     if (!me || compared.length === 0) return null;
-    const theirScore = compared.reduce((sum, m) => sum + m.score, 0) / compared.length;
-    return waterfall(playerSwings(me, compared, pointsOf), me.score - theirScore);
+    const theirPoints =
+      compared.reduce((sum, m) => sum + squadPoints(m, pointsOf), 0) / compared.length;
+    return waterfall(
+      playerSwings(me, compared, pointsOf),
+      squadPoints(me, pointsOf) - theirPoints,
+    );
   }, [me, compared, pointsOf]);
   const grid = useMemo(() => ownershipGrid(managers, pointsOf), [managers, pointsOf]);
   const captains = useMemo(() => captainSplit(managers, me), [managers, me]);
@@ -327,7 +330,7 @@ function Waterfall({
       })}
       <View style={styles.fallRow}>
         <View style={styles.fallLine}>
-          <Text style={[styles.fallName, styles.mutedName]}>Everyone else</Text>
+          <Text style={[styles.fallName, styles.mutedName]}>Other players</Text>
           <Text style={[styles.fallValue, styles.mutedName]}>{formatSwing(rest)}</Text>
         </View>
         <View style={styles.track}>
@@ -489,7 +492,7 @@ function CaptainBar({
 
 const makeStyles = (colors: Colors) =>
   StyleSheet.create({
-    container: { gap: spacing.lg, paddingTop: spacing.xl },
+    container: { gap: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xl },
     heading: {
       ...fontRole.display,
       fontSize: fontSize.lg,

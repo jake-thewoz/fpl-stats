@@ -3,6 +3,7 @@ import {
   onlyYouOwn,
   ownershipGrid,
   playerSwings,
+  squadPoints,
   waterfall,
   type ManagerPicks,
 } from './breakdown';
@@ -74,7 +75,30 @@ describe('playerSwings', () => {
   });
 });
 
+describe('squadPoints', () => {
+  it('counts multipliers, bench as zero', () => {
+    // Saka captained (24) + Haaland (5); Raya benched.
+    expect(squadPoints(ME, pointsOf)).toBe(29);
+  });
+});
+
 describe('waterfall', () => {
+  it('keeps the biggest gains and losses on both sides', () => {
+    const swing = (element: number, value: number) => ({
+      element,
+      value,
+      points: 0,
+      myMultiplier: 0,
+      comparedOwners: 0,
+      comparedCaptains: 0,
+    });
+    // Big gains, small losses: sorted by size alone, no loss would show.
+    const swings = [10, 9, 8, 7, 6, -2, -1].map((value, index) => swing(index, value));
+    const result = waterfall(swings, 30);
+    expect(result.rows.map((r) => r.value)).toEqual([10, 9, 8, 7, -1, -2]);
+    expect(result.rest).toBe(30 - 31);
+  });
+
   it('orders gains before losses and folds the rest into one', () => {
     const swings = playerSwings(ME, [ALEX, SAM], pointsOf);
     const result = waterfall(swings, 12);

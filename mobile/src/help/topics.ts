@@ -299,7 +299,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: 'What decided the gameweek',
             meaning:
-              "Below the table: the players behind the gap between you and your friends' average, or one friend if you pick them. Each player's number is the points he gained or lost you: his points × (how much you had him − how much they did), with captains counting double. They add up to the gap; 'Everyone else' covers the rest, including transfer hits. Tap a player to see why.",
+              "Under the card: the players behind the gap between you and your friends' average, or one friend if you pick them. Each player's number is the points he gained or lost you: his points × (how much you had him − how much they did), with captains counting double. They add up to the gap, counting points on the pitch before transfer hits, so it can differ slightly from the scores above; 'Other players' covers everyone not listed. Tap a player to see why.",
           },
           {
             term: 'Who owns whom',
