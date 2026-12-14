@@ -2,7 +2,8 @@ import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/Text';
 import { useFocusEffect } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import type { EntryGameweekResponse } from '../../api/entryGameweek';
 import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
 import { indexUpcomingFixtures } from '../../fixtures/upcoming';
 import { EntryNotFoundError, type Entry } from '../../api/entry';
@@ -11,9 +12,21 @@ import {
   useParallelQueries,
   type ParallelFetchRowState,
 } from '../../hooks/useParallelQueries';
-import { entryQuery, fixturesUpcomingQuery } from '../../query/queries';
+import {
+  entryGameweekQuery,
+  entryQuery,
+  fixturesUpcomingQuery,
+  gameweekLiveQuery,
+  playersQuery,
+} from '../../query/queries';
+import { GameweekBreakdown, type BreakdownManager } from './GameweekBreakdown';
 import { FriendsHero } from './Hero';
-import { awardsByTeam, type AwardKind, type LoadedTeam } from './summary';
+import {
+  awardsByTeam,
+  managerInitials,
+  type AwardKind,
+  type LoadedTeam,
+} from './summary';
 import { useFocusedTeamId } from '../../hooks/useFocusedTeamId';
 import { HeaderButton } from '../../components/HeaderButton';
 import { HelpButton } from '../../help/HelpButton';
@@ -184,6 +197,63 @@ export default function FriendsScreen({ navigation }: Props) {
     [clubShortNameById],
   );
 
+  // The breakdown needs everyone's picks for the gameweek, its live
+  // points, and player names. All three are cached per endpoint, so a
+  // friend's picks fetched on Friend Team are reused here.
+  const squads = useQueries({
+    queries: loadedTeams.map((team) => ({
+      ...entryGameweekQuery(team.id, gameweek ?? 0),
+      enabled: gameweek != null,
+    })),
+    combine: squadsOf,
+  });
+  const live = useQuery({
+    ...gameweekLiveQuery(gameweek ?? 0),
+    enabled: gameweek != null,
+  }).data;
+  const players = useQuery(playersQuery()).data;
+  const breakdownManagers = useMemo<BreakdownManager[]>(
+    () =>
+      loadedTeams.flatMap((team, index) => {
+        const picks = squads[index];
+        if (!picks) return [];
+        const alias = rows.find((row) => row.target.id === team.id)?.target.alias;
+        return [
+          {
+            id: team.id,
+            name: team.isMe ? 'You' : (alias ?? team.entry.name),
+            isMe: team.isMe,
+            initials: managerInitials(team.entry),
+            score: team.entry.summary_event_points ?? 0,
+            picks: picks.map((pick) => ({
+              element: pick.element,
+              multiplier: pick.multiplier,
+            })),
+          },
+        ];
+      }),
+    [loadedTeams, rows, squads],
+  );
+  const pointsByElement = useMemo(
+    () => new Map((live?.elements ?? []).map((e) => [e.id, e.total_points] as const)),
+    [live],
+  );
+  const playerById = useMemo(
+    () => new Map((players?.players ?? []).map((p) => [p.id, p] as const)),
+    [players],
+  );
+  const pointsOf = useCallback(
+    (element: number) => pointsByElement.get(element) ?? 0,
+    [pointsByElement],
+  );
+  const playerOf = useCallback(
+    (element: number) => {
+      const player = playerById.get(element);
+      return player ? { name: player.name, team: player.team } : null;
+    },
+    [playerById],
+  );
+
   if (targets === null) return <LoadingView />;
 
   if (targets.length === 0) {
@@ -221,17 +291,20 @@ export default function FriendsScreen({ navigation }: Props) {
         )
       }
       ListHeaderComponent={
-        <FriendsHero
-          teams={loadedTeams}
-          gameweek={gameweek ?? null}
-          favouriteClub={favouriteClub}
-        />
+        <FriendsHero teams={loadedTeams} gameweek={gameweek ?? null} />
       }
       ListFooterComponent={
         friends?.length === 0 ? (
           <InviteFriends
             onAddFriend={() => navigation.navigate('AddFriend')}
             onImportLeague={() => navigation.navigate('ImportLeague')}
+          />
+        ) : gameweek != null && live && players ? (
+          <GameweekBreakdown
+            gameweek={gameweek}
+            managers={breakdownManagers}
+            playerOf={playerOf}
+            pointsOf={pointsOf}
           />
         ) : null
       }
@@ -240,6 +313,12 @@ export default function FriendsScreen({ navigation }: Props) {
       refreshControl={<PullToRefresh refreshing={refreshing} onRefresh={onRefresh} />}
     />
   );
+}
+
+// Module-level so TanStack Query can keep the combined array's identity
+// until a squad changes, and the breakdown doesn't rebuild every render.
+function squadsOf(results: UseQueryResult<EntryGameweekResponse>[]) {
+  return results.map((result) => result.data?.entry.squad);
 }
 
 // ---- sort -------------------------------------------------------------------

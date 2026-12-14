@@ -4,7 +4,6 @@ import {
   gameweekSummary,
   managerInitials,
   shortManagerName,
-  spotlights,
   winners,
   type LoadedTeam,
 } from './summary';
@@ -128,15 +127,5 @@ describe('gameweekSummary', () => {
 
   it('is null with nobody to compare against', () => {
     expect(gameweekSummary([ME])).toBeNull();
-  });
-});
-
-describe('spotlights', () => {
-  it('names a winner for each season stat', () => {
-    expect(spotlights(TEAMS).map((s) => [s.kind, s.team.id, s.value])).toEqual([
-      ['bestRank', 'ana', 412_000],
-      ['biggestSquad', 'sam', 103.4],
-      ['mostTransfers', 'sam', 14],
-    ]);
   });
 });

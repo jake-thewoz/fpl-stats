@@ -55,13 +55,6 @@ export type GameweekSummary = {
   friendsAverage: number | null;
 };
 
-export type Spotlight = {
-  kind: 'bestRank' | 'biggestSquad' | 'mostTransfers';
-  /** The first of any tied winners. */
-  team: LoadedTeam;
-  value: number;
-};
-
 type Stat = (entry: Entry) => number | null;
 
 const STATS: Record<AwardKind, { stat: Stat; best: 'high' | 'low' }> = {
@@ -156,19 +149,4 @@ export function gameweekSummary(teams: readonly LoadedTeam[]): GameweekSummary |
     myPoints: mine?.points ?? null,
     friendsAverage,
   };
-}
-
-const SPOTLIGHT_KINDS: readonly Spotlight['kind'][] = [
-  'bestRank',
-  'biggestSquad',
-  'mostTransfers',
-];
-
-/** The season cards: one per stat that has a standout. */
-export function spotlights(teams: readonly LoadedTeam[]): Spotlight[] {
-  return SPOTLIGHT_KINDS.flatMap((kind) => {
-    const [team] = winners(teams, kind);
-    const value = team == null ? null : STATS[kind].stat(team.entry);
-    return team == null || value == null ? [] : [{ kind, team, value }];
-  });
 }
