@@ -660,14 +660,15 @@ def test_fringe_player_xp_dampened_by_season_play_rate(mock_table) -> None:
     # starter xP (#233).
     assert max(fringe["horizon_xp_by_gw"].values()) < Decimal("1.0")
 
-    # Sanity: the surfaced ``season_play_rate`` matches what we expect.
+    # Sanity: the surfaced ``play_rate`` matches what we expect. Neither
+    # player has history rows, so it falls back to the season-long rate:
     # 50 / (90 · 6) ≈ 0.0926.
     fringe_components = fringe["components"]
-    assert float(fringe_components["season_play_rate"]) == pytest.approx(
+    assert float(fringe_components["play_rate"]) == pytest.approx(
         50 / (90 * 6), abs=1e-3,
     )
     starter_components = starter["components"]
-    assert float(starter_components["season_play_rate"]) == pytest.approx(1.0)
+    assert float(starter_components["play_rate"]) == pytest.approx(1.0)
 
 
 def test_stale_rows_are_deleted(mock_table) -> None:

@@ -44,6 +44,7 @@ from replay_accuracy import (  # noqa: E402
     NEUTRAL,
     STRENGTH_HELP,
     STRENGTH_NAMES,
+    add_play_rate_argument,
     build_fixture_strength,
 )
 from replay_chips import (  # noqa: E402
@@ -111,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
                              "minute more).")
     parser.add_argument("--flags", action="store_true",
                         help="Give the xP strategies FPL's injury flags (current season only).")
+    add_play_rate_argument(parser)
     parser.add_argument("--dry-run", action="store_true",
                         help="Print the report without writing it.")
     args = parser.parse_args(argv)
@@ -137,7 +139,8 @@ def main(argv: list[str] | None = None) -> int:
         season = load_archive_season(args.season)
     coefs = load_coefficients(args.coefficients) if args.coefficients else load_default_coefficients()
     xp_scorer = XpScorer(
-        coefs=coefs, priors=load_default_priors(), window=FeatureWindow(),
+        coefs=coefs, priors=load_default_priors(),
+        window=FeatureWindow(play_rate_half_life_gws=args.play_rate_half_life),
         fixture_strength=build_fixture_strength(args.strength, season.season),
         flags=flags,
     )

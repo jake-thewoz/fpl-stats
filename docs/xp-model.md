@@ -134,7 +134,7 @@ combined with a 2-fixture DGW produces the bug that drove issue #134
    `cop/100`. These are the curated values FPL ships when a player is
    injured, suspended, or returning from a doubt.
 2. **Empirical dampener otherwise.** When FPL has no specific signal —
-   `cop is None` OR `cop == 100` — fall back to `season_play_rate`
+   `cop is None` OR `cop == 100` — fall back to the play rate
    (see below). `cop=100` is FPL's *default-fill* for "no concern",
    not a positive "going to play" signal: it covers ~60% of available
    players (319 of 528 sampled on 2026-04-30), including never-picked
@@ -143,32 +143,50 @@ combined with a 2-fixture DGW produces the bug that drove issue #134
 3. **Status='a' required for the dampener path.** A player flagged
    with `status='i'/'s'/'u'/'n'` returns 0.0 regardless of rate.
 
-**Season play rate** (`layers/fpl_schemas/python/xp_v2_features.py:season_play_rate`):
+**Play rate** (`layers/fpl_schemas/python/xp_v2_features.py:play_rate_at_gw`):
 
 ```
-season_play_rate = min(1.0, season_minutes / (90 × gws_completed))
+play_rate = Σ w · min(minutes, 90) / (90 · Σ w)     over the player's fixtures before this GW
+w         = 0.5 ^ (gameweeks ago / 3)               half-life: DEFAULT_PLAY_RATE_HALF_LIFE_GWS
 ```
 
-`season_minutes` is the bootstrap's cumulative `Player.minutes`;
-`gws_completed` is the count of `gameweeks[i].finished == True`. A
-guaranteed starter lands near 1.0 (no-op); a 4th-choice CB with 50
-minutes after 30 GWs lands near 0.018 (collapses xP appropriately).
+The share of available minutes the player has played, with each fixture
+counting half as much as one three gameweeks newer (`recent_play_rate`,
+#142). A starter lands near 1.0. A 4th-choice CB lands near 0. A starter
+who was dropped three weeks ago falls to about 0.4, where the season-long
+rate would still say 0.8.
 
-Two guards:
+Only fixtures the player has a row for count, so a January signing isn't
+charged for the weeks before he arrived.
+
+**Why half-life 3:** chosen on the four archive seasons
+(`backtest_results/play-rate-2026-12-16.md`). Shorter half-lives predict
+the next gameweek better (overall ρ rises steadily down to 0.5). But below
+about 3, the transfer strategies sell after a single benching and score
+fewer points. At half-life 3, ρ rises by 0.033–0.040 in every season over
+the old season-long rate, and replay points rise in 8 of 12 season ×
+strategy runs.
+
+Guards and fallbacks:
 
 - **Min-GWs threshold (`_SEASON_PLAY_RATE_MIN_GWS = 4`).** Below 4
-  completed GWs the rate is too noisy to trust; the helper returns
-  1.0 (no dampening, behaviour identical to pre-fix). The recommender
-  is constrained by lack of data in those GWs anyway.
-- **Returning-from-injury under-rating.** A starter who missed 4–6 GWs
-  has their season rate dragged down by the absence (e.g., 1500 mins
-  + a 4-GW absence ≈ 56% rate). Accepted as v1 trade-off; a recent-N-
-  GW window would address this and is tracked as a follow-up issue.
+  completed GWs the helper returns 1.0 (no dampening).
+- **No fixtures yet** (e.g. a brand-new signing): falls back to the
+  season-long `season_play_rate = min(1.0, season_minutes / (90 ×
+  gws_completed))`. `--play-rate-half-life season` in the replay tools
+  uses it everywhere, for comparison.
+- **Returning from injury.** Fixtures missed injured count as zeros, so
+  a starter back from a 4-GW absence starts near 0.4 and recovers in
+  about three matches. That's quicker than the season-long rate, which
+  stayed dragged down for most of the season. Excluding flagged weeks
+  would fix it, but needs flag history in the analyzer (S3 snapshots,
+  #257): not done.
+- **Rotation by club** (#142 part b) is not modelled.
 
 **Horizon decay** (`layers/fpl_schemas/python/xp_v2.py:availability_curve`):
 
 `xp_for_horizon` interpolates `p_any` from the GW-0 base toward the
-player's season play rate across the horizon
+player's play rate across the horizon
 (`AVAILABILITY_DECAY_CURVE = (0.0, 0.4, 0.7, 0.9, 1.0)`). A flagged-50%
 starter with a 0.9 play rate gets 0.5 next GW, 0.66 the GW after, 0.9 by
 GW+4. That captures typical short-term injury recovery without modelling
@@ -183,7 +201,7 @@ replay scored the fix higher in all six season/strength runs
 (2023-24 to 2025-26, about +40 points a season on average).
 
 **Where the dampened value is surfaced.** `analyze_player_xp_v2`
-writes `season_play_rate` into the stored `components` map next to
+writes `play_rate` into the stored `components` map next to
 `minutes_prob`, so debug consumers can tell "low xP because injured
 (cop=0)" from "low xP because never picked (rate≈0)".
 
@@ -423,9 +441,9 @@ that any sign flip surfaces in the reviewer's diff.
 - **Defcon**: defensive contributions — the +2 bonus for defenders/mids/fwds who clear a CBIT or CBITR threshold per match (25/26+ scoring rule).
 - **CBIT**: clearances + blocks + interceptions + tackles. The DEF defcon basis.
 - **CBIT+R**: CBIT + recoveries. The MID/FWD defcon basis.
-- **`p_any`** (a.k.a. `minutes_prob`): P(player plays at all this match), in [0, 1]. Computed by `minutes_probability_with_selection` — combines FPL's `cop` field (when it signals a real doubt, `0/25/50/75`) with `season_play_rate` (when FPL is silent, including the `cop=100` default-fill case).
+- **`p_any`** (a.k.a. `minutes_prob`): P(player plays at all this match), in [0, 1]. Computed by `minutes_probability_with_selection` — combines FPL's `cop` field (when it signals a real doubt, `0/25/50/75`) with the play rate (when FPL is silent, including the `cop=100` default-fill case).
 - **`p60`**: P(player plays ≥60 min | plays at all), in [0, 1]. `p_any × historical_p60`.
-- **`season_play_rate`**: empirical "the manager actually picks this player" signal — `season_minutes / (90 × gws_completed)`, clamped to [0, 1]. Returns 1.0 below `_SEASON_PLAY_RATE_MIN_GWS = 4` completed GWs (rate too noisy with a tiny denominator).
+- **`play_rate`**: empirical "the manager actually picks this player" signal: recency-weighted share of available minutes (half-life 3 GWs), in [0, 1]. Returns 1.0 below `_SEASON_PLAY_RATE_MIN_GWS = 4` completed GWs (rate too noisy with a tiny denominator).
 - **`cop`**: FPL's `chance_of_playing_next_round` field, 0/25/50/75/100 or null. **Quirk**: `cop=100` is FPL's default-fill for "no concern" and covers ~60% of the available pool, including never-picked fringes. Only `cop in {0, 25, 50, 75}` carries a real availability signal — see issue #134's resolution.
 - **`opp_strength`**: continuous fixture-difficulty signal in [0, 1] derived from FPL's 1–5 difficulty rating. 0.5 = mid-tier opponent (factor unchanged).
 - **`team_xgc_p90`**: team-side expected goals conceded per 90 min — drives both clean-sheet probability (Poisson `P(0 conceded)`) and the concede penalty.

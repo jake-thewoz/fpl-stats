@@ -77,7 +77,7 @@ from xp_v2_features import (
     FeatureWindow,
     compute_rates_at_gw,
     compute_team_xgc_at_gw,
-    season_play_rate,
+    play_rate_at_gw,
     load_default_priors,
     merge_team_xgc,
 )
@@ -169,13 +169,13 @@ def _components_to_ddb(
     """Translate XpV2Components + the per-90 rates + per-fixture meta
     into a DDB-friendly nested map. Floats → Decimal everywhere.
 
-    ``play_rate`` is the season-cumulative selection rate folded into
+    ``play_rate`` is the recency-weighted selection rate folded into
     ``minutes_prob`` — surfaced separately so debug consumers can tell
     "low xP because injured (cop=0)" from "low xP because never picked".
     """
     return {
         "minutes_prob": _to_ddb_number(comp.minutes_prob),
-        "season_play_rate": _to_ddb_number(play_rate),
+        "play_rate": _to_ddb_number(play_rate),
         "p60": _to_ddb_number(comp.p60),
         "appearance_xp": _to_ddb_number(comp.appearance_xp),
         "goals_xp": _to_ddb_number(comp.goals_xp),
@@ -315,9 +315,12 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                     for fx in team_fixtures
                 ]
 
-            play_rate = season_play_rate(
+            play_rate = play_rate_at_gw(
+                history=rows_by_player[player.id],
                 season_minutes=player.minutes or 0,
+                as_of_gw=gw,
                 gws_completed=gws_completed,
+                window=feature_window,
             )
             mins_prob = minutes_probability_with_selection(player, play_rate)
 

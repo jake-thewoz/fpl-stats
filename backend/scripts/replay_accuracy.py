@@ -52,7 +52,11 @@ from season_archive import (  # noqa: E402
     previous_season,
 )
 from xp_v2 import load_default_coefficients  # noqa: E402
-from xp_v2_features import FeatureWindow, load_default_priors  # noqa: E402
+from xp_v2_features import (  # noqa: E402
+    DEFAULT_PLAY_RATE_HALF_LIFE_GWS,
+    FeatureWindow,
+    load_default_priors,
+)
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +82,30 @@ STRENGTH_HELP = (
     f"{ODDS_GOALS}, but goals conceded measured against the league, so the odds' view of "
     "each defence replaces ours)."
 )
+
+
+SEASON_PLAY_RATE = "season"
+PLAY_RATE_HELP = (
+    "Chance-of-playing signal: a half-life in gameweeks for the recency-weighted rate "
+    f"(default {DEFAULT_PLAY_RATE_HALF_LIFE_GWS:g}), inf for every fixture weighted equally, "
+    f"or {SEASON_PLAY_RATE} for the old season minutes over gameweeks."
+)
+
+
+def parse_play_rate_half_life(value: str) -> float | None:
+    """``--play-rate-half-life``: None for the season-long rate, else a
+    positive number of gameweeks (``inf`` allowed)."""
+    if value == SEASON_PLAY_RATE:
+        return None
+    half_life = float(value)
+    if not half_life > 0:
+        raise argparse.ArgumentTypeError("half-life must be positive")
+    return half_life
+
+
+def add_play_rate_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--play-rate-half-life", type=parse_play_rate_half_life,
+                        default=DEFAULT_PLAY_RATE_HALF_LIFE_GWS, metavar="GAMEWEEKS", help=PLAY_RATE_HELP)
 
 
 def build_fixture_strength(name: str, season: str) -> FixtureStrength:
@@ -115,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
                         help=STRENGTH_HELP)
     parser.add_argument("--first-gameweek", type=int, default=DEFAULT_FIRST_SCORED_GAMEWEEK,
                         help=f"First gameweek scored (default {DEFAULT_FIRST_SCORED_GAMEWEEK}).")
+    add_play_rate_argument(parser)
     parser.add_argument("--dry-run", action="store_true",
                         help="Print the report without writing it.")
     args = parser.parse_args(argv)
@@ -128,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         first_gameweek=args.first_gameweek,
         coefs=load_default_coefficients(),
         priors=load_default_priors(),
-        window=FeatureWindow(),
+        window=FeatureWindow(play_rate_half_life_gws=args.play_rate_half_life),
         fixture_strength=build_fixture_strength(args.strength, args.season),
     )
     run_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")

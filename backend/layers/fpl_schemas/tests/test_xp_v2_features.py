@@ -24,6 +24,8 @@ from xp_v2_features import (
     compute_team_xgc_at_gw,
     load_default_priors,
     merge_team_xgc,
+    play_rate_at_gw,
+    recent_play_rate,
     season_play_rate,
 )
 
@@ -545,3 +547,90 @@ class TestSeasonPlayRate:
         assert season_play_rate(
             season_minutes=180, gws_completed=4
         ) == pytest.approx(0.5)
+
+
+# ---------------------------------------------------------------------------
+# Recent play rate (#142)
+# ---------------------------------------------------------------------------
+
+AS_OF_GW = 9
+HALF_LIFE_GWS = 2.0
+
+
+def test_recent_play_rate_full_starter_is_one() -> None:
+    history = [_row(round_=gw) for gw in range(1, AS_OF_GW)]
+
+    assert recent_play_rate(history=history, as_of_gw=AS_OF_GW, half_life_gws=HALF_LIFE_GWS) == 1.0
+
+
+def test_recent_play_rate_weights_recent_fixtures_more() -> None:
+    dropped = [_row(round_=gw, minutes=90 if gw < 6 else 0) for gw in range(1, AS_OF_GW)]
+    recalled = [_row(round_=gw, minutes=0 if gw < 6 else 90) for gw in range(1, AS_OF_GW)]
+
+    dropped_rate = recent_play_rate(history=dropped, as_of_gw=AS_OF_GW, half_life_gws=HALF_LIFE_GWS)
+    recalled_rate = recent_play_rate(history=recalled, as_of_gw=AS_OF_GW, half_life_gws=HALF_LIFE_GWS)
+
+    # Same minutes in total, so the season-long rate can't tell them apart.
+    assert dropped_rate < 0.5 < recalled_rate
+    assert dropped_rate + recalled_rate == pytest.approx(1.0)
+
+
+def test_recent_play_rate_halves_weight_per_half_life() -> None:
+    last_completed_gw = AS_OF_GW - 1
+    older_gw = last_completed_gw - int(HALF_LIFE_GWS)
+    history = [_row(round_=last_completed_gw, minutes=90), _row(round_=older_gw, minutes=0)]
+
+    # Weights 1 and 0.5: 90 minutes out of 1.5 weighted matches.
+    assert recent_play_rate(
+        history=history, as_of_gw=AS_OF_GW, half_life_gws=HALF_LIFE_GWS,
+    ) == pytest.approx(1 / 1.5)
+
+
+def test_recent_play_rate_ignores_current_and_future_rounds() -> None:
+    history = [_row(round_=AS_OF_GW - 1, minutes=90), _row(round_=AS_OF_GW, minutes=0)]
+
+    assert recent_play_rate(history=history, as_of_gw=AS_OF_GW, half_life_gws=HALF_LIFE_GWS) == 1.0
+
+
+def test_recent_play_rate_caps_minutes_at_a_full_match() -> None:
+    history = [_row(round_=AS_OF_GW - 1, minutes=120)]
+
+    assert recent_play_rate(history=history, as_of_gw=AS_OF_GW, half_life_gws=HALF_LIFE_GWS) == 1.0
+
+
+def test_recent_play_rate_is_none_without_fixtures() -> None:
+    assert recent_play_rate(history=[], as_of_gw=AS_OF_GW, half_life_gws=HALF_LIFE_GWS) is None
+
+
+def test_play_rate_at_gw_does_not_count_weeks_before_a_player_joined() -> None:
+    gws_completed = AS_OF_GW - 1
+    joined_late = [_row(round_=gw) for gw in range(5, AS_OF_GW)]
+    season_minutes = sum(row.minutes for row in joined_late)
+
+    recent = play_rate_at_gw(history=joined_late, season_minutes=season_minutes,
+                             as_of_gw=AS_OF_GW, gws_completed=gws_completed,
+                             window=FeatureWindow(play_rate_half_life_gws=HALF_LIFE_GWS))
+    season = play_rate_at_gw(history=joined_late, season_minutes=season_minutes,
+                             as_of_gw=AS_OF_GW, gws_completed=gws_completed,
+                             window=FeatureWindow(play_rate_half_life_gws=None))
+
+    assert recent == 1.0
+    assert season == pytest.approx(0.5)
+
+
+def test_play_rate_at_gw_falls_back_to_season_rate_without_fixtures() -> None:
+    gws_completed = AS_OF_GW - 1
+
+    rate = play_rate_at_gw(history=[], season_minutes=90, as_of_gw=AS_OF_GW,
+                           gws_completed=gws_completed, window=_DEFAULT_WINDOW)
+
+    assert rate == pytest.approx(season_play_rate(season_minutes=90, gws_completed=gws_completed))
+
+
+def test_play_rate_at_gw_keeps_the_early_season_guard() -> None:
+    benched = [_row(round_=1, minutes=0), _row(round_=2, minutes=0)]
+
+    rate = play_rate_at_gw(history=benched, season_minutes=0, as_of_gw=3, gws_completed=2,
+                           window=_DEFAULT_WINDOW)
+
+    assert rate == 1.0
