@@ -246,6 +246,13 @@ export function PlayerListTable<T extends JoinedPlayer>({
             }
             const def = FIELD_DEFS[c];
             const value = def.accessor(item);
+            const sample = value == null ? null : (def.sample?.(item) ?? null);
+            const sampleLine =
+              sample == null ? null : (
+                <Text style={styles.sampleText} numberOfLines={1}>
+                  {sample}
+                </Text>
+              );
             if (c === sort.field && sortedColumnCeiling != null && value != null) {
               const heat = heatColor(value, sortedColumnCeiling, colors);
               return (
@@ -259,6 +266,24 @@ export function PlayerListTable<T extends JoinedPlayer>({
                   >
                     {def.format(value)}
                   </Text>
+                  {sample == null ? null : (
+                    <Text
+                      style={[styles.sampleText, styles.sampleTextCentered]}
+                      numberOfLines={1}
+                    >
+                      {sample}
+                    </Text>
+                  )}
+                </View>
+              );
+            }
+            if (sampleLine != null) {
+              return (
+                <View key={c} style={[styles.sampledCellSlot, cellLayout(c)]}>
+                  <Text style={styles.sampledValue} numberOfLines={1}>
+                    {def.format(value)}
+                  </Text>
+                  {sampleLine}
                 </View>
               );
             }
@@ -486,6 +511,24 @@ const makeStyles = (c: Colors) =>
       width: CELL_WIDTH,
       paddingHorizontal: spacing.xs,
     },
+    sampledCellSlot: {
+      width: CELL_WIDTH,
+      paddingHorizontal: spacing.md,
+      alignItems: 'flex-end',
+    },
+    sampledValue: {
+      ...fontRole.numeric,
+      fontSize: fontSize.md,
+      color: c.textPrimary,
+    },
+    sampleText: {
+      ...fontRole.numeric,
+      fontSize: fontSize.xs,
+      color: c.textMuted,
+      textAlign: 'right',
+      marginTop: spacing.hairline,
+    },
+    sampleTextCentered: { textAlign: 'center' },
     gameweekCellSlot: {
       width: GAMEWEEK_CELL_WIDTH,
       paddingHorizontal: spacing.hairline,

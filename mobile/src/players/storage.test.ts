@@ -1,6 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_COLUMNS } from './fields';
-import { insertAtDefaultPositions, loadColumns, saveColumns } from './storage';
+import {
+  insertAtDefaultPositions,
+  loadColumns,
+  loadFilters,
+  loadPlayersFilters,
+  saveColumns,
+  saveFilters,
+  savePlayersFilters,
+} from './storage';
+import { EMPTY_FILTER } from './types';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -45,5 +54,17 @@ describe('loadColumns', () => {
     await loadColumns();
     await saveColumns(['xp']);
     expect(await loadColumns()).toEqual(['xp']);
+  });
+});
+
+describe('loadPlayersFilters', () => {
+  it('starts from the shared filters, then keeps its own', async () => {
+    const shared = { ...EMPTY_FILTER, positions: ['DEF'] };
+    await saveFilters(shared);
+    expect(await loadPlayersFilters()).toEqual(shared);
+
+    await savePlayersFilters({ ...shared, nailedOnly: true });
+    expect((await loadPlayersFilters()).nailedOnly).toBe(true);
+    expect((await loadFilters()).nailedOnly).toBe(false);
   });
 });

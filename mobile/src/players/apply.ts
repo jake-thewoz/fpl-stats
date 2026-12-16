@@ -3,6 +3,14 @@
  * trivial to unit-test if the project ever adds mobile tests.
  */
 import { FIELD_DEFS, FIELDS_IN_PICKER_ORDER } from './fields';
+import {
+  HIDE_OWNED_CHIP_ID,
+  NAILED_CHIP_ID,
+  POSITIONS_CHIP_ID,
+  TEAMS_CHIP_ID,
+  rangeChipId,
+} from './chipIds';
+import { isNailed } from './quickFilters';
 import type {
   FieldKey,
   FilterState,
@@ -23,13 +31,26 @@ export function applySearch(
   );
 }
 
+/** What some filters need beyond the player rows. Missing context
+ *  switches that filter off rather than hiding everyone. */
+export type FilterContext = {
+  /** The user's squad, for "hide mine". */
+  ownedIds?: ReadonlySet<number> | null;
+  /** Gameweeks played so far, for "nailed starters". */
+  gameweeksPlayed?: number | null;
+};
+
 /** Apply the structured filter state. Empty filter passes through. */
 export function applyFilters(
   players: readonly JoinedPlayer[],
   f: FilterState,
+  context: FilterContext = {},
 ): JoinedPlayer[] {
+  const { ownedIds, gameweeksPlayed } = context;
   return players.filter((p) => {
     if (f.positions.length > 0 && !f.positions.includes(p.position)) return false;
+    if (f.hideOwned && ownedIds?.has(p.id)) return false;
+    if (f.nailedOnly && !isNailed(p, gameweeksPlayed ?? null)) return false;
     if (f.teams.length > 0 && !f.teams.includes(p.team)) return false;
     for (const [key, range] of Object.entries(f.ranges) as [
       keyof typeof FIELD_DEFS,
@@ -77,8 +98,9 @@ export function applyAll(
   query: string,
   filters: FilterState,
   sort: SortState,
+  context: FilterContext = {},
 ): JoinedPlayer[] {
-  return applySort(applyFilters(applySearch(players, query), filters), sort);
+  return applySort(applyFilters(applySearch(players, query), filters, context), sort);
 }
 
 /** One removable chip per active filter constraint (#103). */
@@ -91,6 +113,7 @@ export type ActiveFilterChip = {
 };
 
 const CATEGORY_VALUE_SEPARATOR = ', ';
+
 const RANGE_MIN_SYMBOL = '≥';
 const RANGE_MAX_SYMBOL = '≤';
 const RANGE_SPAN_SEPARATOR = '–';
@@ -116,7 +139,7 @@ export function activeFilterChips(f: FilterState): ActiveFilterChip[] {
   const chips: ActiveFilterChip[] = [];
   if (f.positions.length > 0) {
     chips.push({
-      id: 'positions',
+      id: POSITIONS_CHIP_ID,
       label: `Position: ${f.positions.join(CATEGORY_VALUE_SEPARATOR)}`,
       remove: (current) => ({ ...current, positions: [] }),
     });
@@ -125,7 +148,7 @@ export function activeFilterChips(f: FilterState): ActiveFilterChip[] {
     const range = f.ranges[key];
     if (!isActiveRange(range)) continue;
     chips.push({
-      id: `range:${key}`,
+      id: rangeChipId(key),
       label: rangeChipLabel(key, range),
       remove: (current) => {
         const { [key]: _removed, ...remainingRanges } = current.ranges;
@@ -135,16 +158,34 @@ export function activeFilterChips(f: FilterState): ActiveFilterChip[] {
   }
   if (f.teams.length > 0) {
     chips.push({
-      id: 'teams',
+      id: TEAMS_CHIP_ID,
       label: `Team: ${f.teams.join(CATEGORY_VALUE_SEPARATOR)}`,
       remove: (current) => ({ ...current, teams: [] }),
+    });
+  }
+  if (f.nailedOnly) {
+    chips.push({
+      id: NAILED_CHIP_ID,
+      label: 'Nailed starters',
+      remove: (current) => ({ ...current, nailedOnly: false }),
+    });
+  }
+  if (f.hideOwned) {
+    chips.push({
+      id: HIDE_OWNED_CHIP_ID,
+      label: 'Not in my team',
+      remove: (current) => ({ ...current, hideOwned: false }),
     });
   }
   return chips;
 }
 
 /** Drives the "Filter (n)" badge count. Derived from the chips so the
- *  badge and the chip strip can never disagree. */
-export function activeFilterCount(f: FilterState): number {
-  return activeFilterChips(f).length;
+ *  badge and the chip strip can never disagree. `hidden` leaves out
+ *  chips a screen shows some other way, as Players' quick filters do. */
+export function activeFilterCount(
+  f: FilterState,
+  hidden: ReadonlySet<string> = new Set(),
+): number {
+  return activeFilterChips(f).filter((chip) => !hidden.has(chip.id)).length;
 }

@@ -117,7 +117,19 @@ PERCENT = 100
 RETURN_RATE_FIELD = "return_rate"
 RETURN_RATE_EASY_FIELD = "return_rate_easy"
 RETURN_RATE_HARD_FIELD = "return_rate_hard"
-RETURN_RATE_FIELDS = (RETURN_RATE_FIELD, RETURN_RATE_EASY_FIELD, RETURN_RATE_HARD_FIELD)
+# The counts behind each rate, so the app can show "7/9" next to it and a
+# rate from 3 starts doesn't read like one from 15.
+RETURNS_FIELD = "returns"
+RETURNS_EASY_FIELD = "returns_easy"
+RETURNS_HARD_FIELD = "returns_hard"
+RETURN_STARTS_FIELD = "return_starts"
+RETURN_STARTS_EASY_FIELD = "return_starts_easy"
+RETURN_STARTS_HARD_FIELD = "return_starts_hard"
+RETURN_RATE_FIELDS = (
+    RETURN_RATE_FIELD, RETURN_RATE_EASY_FIELD, RETURN_RATE_HARD_FIELD,
+    RETURNS_FIELD, RETURNS_EASY_FIELD, RETURNS_HARD_FIELD,
+    RETURN_STARTS_FIELD, RETURN_STARTS_EASY_FIELD, RETURN_STARTS_HARD_FIELD,
+)
 
 
 @dataclass
@@ -152,8 +164,9 @@ def player_return_rates(
     rows: list[PlayerHistoryRow], fixtures_by_id: dict[int, Fixture]
 ) -> dict[str, int | None]:
     """Return rates over the matches the player started: all of them, and
-    those against easy and hard opponents. Counted per fixture, so a
-    double gameweek is two matches."""
+    those against easy and hard opponents, with the returns and starts
+    behind each. Counted per fixture, so a double gameweek is two
+    matches."""
     overall, easy, hard = ReturnCounts(), ReturnCounts(), ReturnCounts()
     for row in rows:
         if not row.starts:
@@ -170,6 +183,12 @@ def player_return_rates(
         RETURN_RATE_FIELD: overall.rate(),
         RETURN_RATE_EASY_FIELD: easy.rate(),
         RETURN_RATE_HARD_FIELD: hard.rate(),
+        RETURNS_FIELD: overall.returns,
+        RETURNS_EASY_FIELD: easy.returns,
+        RETURNS_HARD_FIELD: hard.returns,
+        RETURN_STARTS_FIELD: overall.starts,
+        RETURN_STARTS_EASY_FIELD: easy.starts,
+        RETURN_STARTS_HARD_FIELD: hard.starts,
     }
 
 

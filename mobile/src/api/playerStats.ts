@@ -49,8 +49,27 @@ export const PLAYER_STAT_KEYS = [
 
 export type PlayerStatKey = (typeof PLAYER_STAT_KEYS)[number];
 
+/** The returns and starts behind each return rate. Shown beside the
+ *  rate rather than as columns of their own. */
+export const RETURN_SAMPLE_KEYS = [
+  'returns',
+  'returns_easy',
+  'returns_hard',
+  'return_starts',
+  'return_starts_easy',
+  'return_starts_hard',
+] as const;
+
+export type ReturnSampleKey = (typeof RETURN_SAMPLE_KEYS)[number];
+
+type StatsResponseKey = PlayerStatKey | ReturnSampleKey;
+const STATS_RESPONSE_KEYS: readonly StatsResponseKey[] = [
+  ...PLAYER_STAT_KEYS,
+  ...RETURN_SAMPLE_KEYS,
+];
+
 /** One player's stats. A stat is missing when the response lacked it. */
-export type PlayerStatValues = Partial<Record<PlayerStatKey, number | null>>;
+export type PlayerStatValues = Partial<Record<StatsResponseKey, number | null>>;
 
 export type PlayerStatsResponse = {
   schema_version: number;
@@ -58,7 +77,7 @@ export type PlayerStatsResponse = {
   count: number;
   /** Player ids; every `stats` column lines up with this list. */
   ids: number[];
-  stats: Partial<Record<PlayerStatKey, (number | null)[]>>;
+  stats: Partial<Record<StatsResponseKey, (number | null)[]>>;
 };
 
 export async function fetchPlayerStats(
@@ -74,7 +93,7 @@ export function indexPlayerStats(
   const byId = new Map<number, PlayerStatValues>();
   response.ids.forEach((id, index) => {
     const values: PlayerStatValues = {};
-    for (const key of PLAYER_STAT_KEYS) {
+    for (const key of STATS_RESPONSE_KEYS) {
       const column = response.stats[key];
       if (column !== undefined) values[key] = column[index] ?? null;
     }

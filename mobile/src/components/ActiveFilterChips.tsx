@@ -1,7 +1,7 @@
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 import { activeFilterChips } from '../players/apply';
-import { EMPTY_FILTER, type FilterState } from '../players/types';
+import type { FilterState } from '../players/types';
 import {
   effects,
   fontSize,
@@ -22,15 +22,17 @@ const CLEAR_ALL_MIN_CHIPS = 2;
 type Props = {
   filters: FilterState;
   onChange: (next: FilterState) => void;
+  /** Chip ids the screen shows some other way, left out of the strip. */
+  hidden?: ReadonlySet<string>;
 };
 
 /**
  * Horizontal strip of the applied filters, one chip per constraint, each
  * removable in place (#103). Renders nothing when no filter is active.
  */
-export function ActiveFilterChips({ filters, onChange }: Props) {
+export function ActiveFilterChips({ filters, onChange, hidden }: Props) {
   const styles = useThemedStyles(makeStyles);
-  const chips = activeFilterChips(filters);
+  const chips = activeFilterChips(filters).filter((chip) => !hidden?.has(chip.id));
   if (chips.length === 0) return null;
 
   return (
@@ -58,7 +60,8 @@ export function ActiveFilterChips({ filters, onChange }: Props) {
         ))}
         {chips.length >= CLEAR_ALL_MIN_CHIPS ? (
           <Pressable
-            onPress={() => onChange(EMPTY_FILTER)}
+            // Clears only the chips shown, so quick filters stay as set.
+            onPress={() => onChange(chips.reduce((f, chip) => chip.remove(f), filters))}
             style={({ pressed }) => pressed && effects.pressedSubtle}
             accessibilityRole="button"
           >

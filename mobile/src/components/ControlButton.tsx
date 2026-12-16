@@ -29,6 +29,7 @@ export function ControlButton({ label, active, onPress }: Props) {
         pressed && effects.pressedSubtle,
       ]}
       accessibilityRole="button"
+      accessibilityState={active == null ? undefined : { selected: active }}
     >
       <Text style={[styles.text, active && styles.textActive]}>{label}</Text>
     </Pressable>

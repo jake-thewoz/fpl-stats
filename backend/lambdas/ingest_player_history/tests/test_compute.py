@@ -11,6 +11,12 @@ from compute import (
     RETURN_RATE_EASY_FIELD,
     RETURN_RATE_FIELD,
     RETURN_RATE_HARD_FIELD,
+    RETURN_STARTS_EASY_FIELD,
+    RETURN_STARTS_FIELD,
+    RETURN_STARTS_HARD_FIELD,
+    RETURNS_EASY_FIELD,
+    RETURNS_FIELD,
+    RETURNS_HARD_FIELD,
     history_past_sk,
     history_past_to_ddb_item,
     history_row_sk,
@@ -250,6 +256,16 @@ def test_easy_and_hard_use_the_players_own_side() -> None:
     assert rates[RETURN_RATE_EASY_FIELD] == 67
     assert rates[RETURN_RATE_HARD_FIELD] == 33
     assert rates[RETURN_RATE_FIELD] == 57
+    assert (rates[RETURNS_FIELD], rates[RETURN_STARTS_FIELD]) == (4, 7)
+    assert (rates[RETURNS_EASY_FIELD], rates[RETURN_STARTS_EASY_FIELD]) == (2, 3)
+    assert (rates[RETURNS_HARD_FIELD], rates[RETURN_STARTS_HARD_FIELD]) == (1, 3)
+
+
+def test_counts_kept_when_too_few_starts_for_a_rate() -> None:
+    rows = [_row(1, 8), _row(2, 2)]
+    rates = player_return_rates(rows, {})
+    assert rates[RETURN_RATE_FIELD] is None
+    assert (rates[RETURNS_FIELD], rates[RETURN_STARTS_FIELD]) == (1, 2)
 
 
 def test_unknown_fixture_counts_overall_only() -> None:
@@ -261,15 +277,13 @@ def test_unknown_fixture_counts_overall_only() -> None:
 
 
 def test_return_rate_columns_align_with_ids() -> None:
-    columns = return_rate_columns({
-        7: {RETURN_RATE_FIELD: 50, RETURN_RATE_EASY_FIELD: None, RETURN_RATE_HARD_FIELD: 20},
-        3: {RETURN_RATE_FIELD: 10, RETURN_RATE_EASY_FIELD: 40, RETURN_RATE_HARD_FIELD: None},
-    })
-    assert columns == {
-        "ids": [7, 3],
-        "stats": {
-            RETURN_RATE_FIELD: [50, 10],
-            RETURN_RATE_EASY_FIELD: [None, 40],
-            RETURN_RATE_HARD_FIELD: [20, None],
-        },
+    rates_by_player = {
+        7: player_return_rates([_row(fixture, 6) for fixture in range(1, 5)], {}),
+        3: player_return_rates([_row(1, 1)], {}),
     }
+    columns = return_rate_columns(rates_by_player)
+    assert columns["ids"] == [7, 3]
+    assert columns["stats"][RETURN_RATE_FIELD] == [100, None]
+    assert columns["stats"][RETURNS_FIELD] == [4, 0]
+    assert columns["stats"][RETURN_STARTS_FIELD] == [4, 1]
+    assert columns["stats"][RETURN_STARTS_HARD_FIELD] == [0, 0]

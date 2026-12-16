@@ -4,9 +4,11 @@ import { DEFAULT_COLUMNS, DEFAULT_SORT } from '../players/fields';
 import {
   loadColumns,
   loadFilters,
+  loadPlayersFilters,
   loadSort,
   saveColumns,
   saveFilters,
+  savePlayersFilters,
   saveSort,
 } from '../players/storage';
 import {
@@ -25,6 +27,16 @@ export type FocusedPlayersConfig = {
   setSort: (next: SortState) => void;
 };
 
+export type FiltersScope = 'shared' | 'players';
+
+const FILTER_STORAGE: Record<
+  FiltersScope,
+  { load: () => Promise<FilterState>; save: (filters: FilterState) => Promise<void> }
+> = {
+  shared: { load: loadFilters, save: saveFilters },
+  players: { load: loadPlayersFilters, save: savePlayersFilters },
+};
+
 /**
  * Players-list view config (visible columns, applied filters, sort
  * order) shared between the Players and My Team screens via a single
@@ -34,8 +46,14 @@ export type FocusedPlayersConfig = {
  *
  * Replaces the duplicated load-on-focus + setter-with-save blocks
  * that PlayersScreen and MyTeamScreen used to maintain in parallel.
+ *
+ * Filters are the exception: the Players tab passes `'players'` to keep
+ * its own, since its quick filters would otherwise filter My Team too.
  */
-export function useFocusedPlayersConfig(): FocusedPlayersConfig {
+export function useFocusedPlayersConfig(
+  filtersScope: FiltersScope = 'shared',
+): FocusedPlayersConfig {
+  const filterStorage = FILTER_STORAGE[filtersScope];
   const [columns, setColumnsState] = useState<FieldKey[]>(DEFAULT_COLUMNS);
   const [filters, setFiltersState] = useState<FilterState>(EMPTY_FILTER);
   const [sort, setSortState] = useState<SortState>(DEFAULT_SORT);
@@ -43,7 +61,7 @@ export function useFocusedPlayersConfig(): FocusedPlayersConfig {
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      Promise.all([loadColumns(), loadFilters(), loadSort()]).then(([c, f, s]) => {
+      Promise.all([loadColumns(), filterStorage.load(), loadSort()]).then(([c, f, s]) => {
         if (!alive) return;
         setColumnsState(c);
         setFiltersState(f);
@@ -52,17 +70,20 @@ export function useFocusedPlayersConfig(): FocusedPlayersConfig {
       return () => {
         alive = false;
       };
-    }, []),
+    }, [filterStorage]),
   );
 
   const setColumns = useCallback((next: FieldKey[]) => {
     setColumnsState(next);
     saveColumns(next);
   }, []);
-  const setFilters = useCallback((next: FilterState) => {
-    setFiltersState(next);
-    saveFilters(next);
-  }, []);
+  const setFilters = useCallback(
+    (next: FilterState) => {
+      setFiltersState(next);
+      filterStorage.save(next);
+    },
+    [filterStorage],
+  );
   const setSort = useCallback((next: SortState) => {
     setSortState(next);
     saveSort(next);

@@ -2,7 +2,7 @@
  * Field metadata shared by both screens. Adding a new column/filter is one
  * entry here — both screens pick it up automatically.
  */
-import type { PlayerStatKey } from '../api/playerStats';
+import type { PlayerStatKey, ReturnSampleKey } from '../api/playerStats';
 import { FIXTURE_STRIP_GAMEWEEKS, gameweekRangeLabel } from '../fixtures/upcoming';
 import { formatCompact } from '../format/rank';
 import { HEAT_CEILING } from '../theme/heat';
@@ -23,6 +23,9 @@ export type FieldDef = {
   accessor: (p: JoinedPlayer) => number | null;
   /** Render a cell value as a string. */
   format: (value: number | null) => string;
+  /** A small second line under the value: what it's measured over, e.g.
+   *  "7/9" returns from starts under a return rate. */
+  sample?: (p: JoinedPlayer) => string | null;
 };
 
 const fmtNumber = (v: number | null): string => (v == null ? '—' : v.toFixed(1));
@@ -48,6 +51,16 @@ const fmtCostChange = (v: number | null): string => {
 type StatFieldSpec = Omit<FieldDef, 'key' | 'accessor' | 'defaultSortDir'> & {
   defaultSortDir?: SortDir;
 };
+
+/** "7/9": returns from starts, the sample under a return rate. */
+const returnSample =
+  (returnsKey: ReturnSampleKey, startsKey: ReturnSampleKey) =>
+  (p: JoinedPlayer): string | null => {
+    const returns = p.stats?.[returnsKey];
+    const starts = p.stats?.[startsKey];
+    if (returns == null || starts == null || starts === 0) return null;
+    return `${returns}/${starts}`;
+  };
 
 /** Columns read from `/players/stats`, which are blank until it loads. */
 const STAT_FIELD_SPECS: Record<PlayerStatKey, StatFieldSpec> = {
@@ -275,8 +288,9 @@ const STAT_FIELD_SPECS: Record<PlayerStatKey, StatFieldSpec> = {
     label: 'Return rate',
     shortLabel: 'Ret%',
     description:
-      'Share of his starts this season where he scored 5+ points, roughly a goal, assist or clean sheet. Blank under 3 starts.',
+      'Share of his starts this season where he scored 5+ points, roughly a goal, assist or clean sheet. Blank under 3 starts. Returns out of starts show underneath.',
     format: fmtWholePercent,
+    sample: returnSample('returns', 'return_starts'),
   },
   return_rate_easy: {
     label: 'Return rate vs easy opponents',
@@ -284,6 +298,7 @@ const STAT_FIELD_SPECS: Record<PlayerStatKey, StatFieldSpec> = {
     description:
       'Return rate in starts against opponents FPL rates easy (difficulty 2 or lower). Blank under 3 such starts.',
     format: fmtWholePercent,
+    sample: returnSample('returns_easy', 'return_starts_easy'),
   },
   return_rate_hard: {
     label: 'Return rate vs hard opponents',
@@ -291,6 +306,7 @@ const STAT_FIELD_SPECS: Record<PlayerStatKey, StatFieldSpec> = {
     description:
       'Return rate in starts against opponents FPL rates hard (difficulty 4 or higher). Blank under 3 such starts.',
     format: fmtWholePercent,
+    sample: returnSample('returns_hard', 'return_starts_hard'),
   },
 };
 
