@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { TextInput } from '../components/Text';
 import { useQuery } from '@tanstack/react-query';
-import type { Player } from '../api/players';
-import { indexPlayerStats, type PlayerStatValues } from '../api/playerStats';
+import { indexPlayerStats } from '../api/playerStats';
 import { useFocusedTeamId } from '../hooks/useFocusedTeamId';
 import { useMyTeam } from '../hooks/useMyTeam';
 import { useQueryState, useRefetchStaleOnFocus } from '../hooks/useQueryState';
@@ -13,12 +12,9 @@ import {
   playersQuery,
   playersXpQuery,
 } from '../query/queries';
-import {
-  indexUpcomingFixtures,
-  playerFixtureFields,
-  type UpcomingFixtures,
-} from '../fixtures/upcoming';
+import { indexUpcomingFixtures } from '../fixtures/upcoming';
 import { useFocusedPlayersConfig } from '../hooks/useFocusedPlayersConfig';
+import { usePlayersLayout } from '../hooks/usePlayersLayout';
 import { LoadingView } from '../components/LoadingView';
 import { ErrorView } from '../components/ErrorView';
 import { ActiveFilterChips } from '../components/ActiveFilterChips';
@@ -27,14 +23,22 @@ import { ControlButton } from '../components/ControlButton';
 import { FilterDialog } from '../components/FilterDialog';
 import { PlayerListTable } from '../components/PlayerListTable';
 import { PlayerNameCell } from '../components/PlayerNameCell';
+import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
 import {
   FIELD_DEFS,
   columnHeaderSublabels,
   gameweeksPlayedBefore,
 } from '../players/fields';
 import { applyAll, activeFilterCount } from '../players/apply';
+import {
+  GRID_TOTAL_FIELD,
+  gridColumns,
+  gridGameweeks,
+  gridHeaderLabels,
+} from '../players/gameweeks';
+import { toJoinedPlayer } from '../players/join';
 import { POSITION_CODES } from '../players/positions';
-import type { FieldKey, JoinedPlayer } from '../players/types';
+import type { FieldKey, JoinedPlayer, PlayersLayout, SortState } from '../players/types';
 import type { PlayersScreenProps } from '../navigation/types';
 import {
   fontSize,
@@ -47,12 +51,24 @@ import {
 
 const SEARCH_DEBOUNCE_MS = 300;
 
+const LAYOUT_OPTIONS: readonly SegmentOption<PlayersLayout>[] = [
+  { value: 'table', label: 'Table' },
+  { value: 'gameweeks', label: 'Gameweeks' },
+];
+
+/** The grid's pinned name column is narrower than the table's so five
+ *  gameweeks and the total fit a phone without scrolling sideways. */
+const GRID_NAME_WIDTH = 128;
+const GRID_COLUMN_WIDTHS: Partial<Record<FieldKey, number>> = { [GRID_TOTAL_FIELD]: 56 };
+
 type CombinedData = {
   players: JoinedPlayer[];
   /** Gameweek the xP column projects (the next deadline). */
   xpGameweek: number | null;
   /** Gameweeks the fixtures column covers; undefined until they load. */
   fixtureGameweeks: readonly number[] | undefined;
+  /** Gameweeks the gameweek grid shows. */
+  gridGameweeks: readonly number[];
 };
 
 export default function PlayersScreen(_props: PlayersScreenProps) {
@@ -80,13 +96,20 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
     const xpById = new Map(xpResp.players.map((p) => [p.player_id, p]));
     const upcoming = fixturesResp && indexUpcomingFixtures(fixturesResp);
     const statsById = statsResp && indexPlayerStats(statsResp);
+    const gameweeks = gridGameweeks(xpResp.horizon_gw_ids);
     const players: JoinedPlayer[] = playersResp.players.map((p) =>
-      toJoined(p, xpById.get(p.id), upcoming, statsById?.get(p.id)),
+      toJoinedPlayer(p, {
+        xp: xpById.get(p.id),
+        upcoming,
+        stats: statsById?.get(p.id),
+        gridGameweeks: gameweeks,
+      }),
     );
     return {
       players,
       xpGameweek: xpResp.gameweek,
       fixtureGameweeks: upcoming?.gameweeks,
+      gridGameweeks: gameweeks,
     };
   }, [playersResp, xpResp, fixturesResp, statsResp]);
   const { state, refreshing, onRefresh, onRetry } = useQueryState(
@@ -98,6 +121,10 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
   // single set of AsyncStorage keys; the hook re-reads on focus.
   const { columns, filters, sort, setColumns, setFilters, setSort } =
     useFocusedPlayersConfig();
+  const { layout, gridSort, setLayout, setGridSort } = usePlayersLayout();
+  const showGrid = layout === 'gameweeks';
+  const activeSort = showGrid ? gridSort : sort;
+  const setActiveSort = showGrid ? setGridSort : setSort;
 
   // Owned-player decoration (#99): rows for players in the user's current
   // squad are tinted, so they're easy to skip when hunting for a transfer.
@@ -144,19 +171,13 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
   }, [players]);
 
   const filteredSorted = useMemo(
-    () => applyAll(players, searchQuery, filters, sort),
-    [players, searchQuery, filters, sort],
+    () => applyAll(players, searchQuery, filters, activeSort),
+    [players, searchQuery, filters, activeSort],
   );
 
   const onTapColumnHeader = useCallback(
-    (key: FieldKey) => {
-      if (sort.field === key) {
-        setSort({ field: key, dir: sort.dir === 'asc' ? 'desc' : 'asc' });
-      } else {
-        setSort({ field: key, dir: FIELD_DEFS[key].defaultSortDir });
-      }
-    },
-    [sort, setSort],
+    (key: FieldKey) => setActiveSort(nextSort(activeSort, key)),
+    [activeSort, setActiveSort],
   );
 
   if (state.status === 'loading') return <LoadingView />;
@@ -174,16 +195,21 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
     <View style={styles.container}>
       <SearchBar value={searchInput} onChange={setSearchInput} />
       <ControlBar
+        layout={layout}
+        onChangeLayout={setLayout}
         filterCount={activeFilterCount(filters)}
         onOpenFilter={() => setFiltersOpen(true)}
-        onOpenColumns={() => setColumnsOpen(true)}
+        onOpenColumns={showGrid ? undefined : () => setColumnsOpen(true)}
       />
       <ActiveFilterChips filters={filters} onChange={setFilters} />
       <PlayerListTable
         data={filteredSorted}
-        columns={columns}
-        sort={sort}
+        columns={showGrid ? gridColumns(state.data.gridGameweeks.length) : columns}
+        sort={activeSort}
         onTapHeader={onTapColumnHeader}
+        headerLabels={showGrid ? gridHeaderLabels(state.data.gridGameweeks) : undefined}
+        columnWidths={showGrid ? GRID_COLUMN_WIDTHS : undefined}
+        nameWidth={showGrid ? GRID_NAME_WIDTH : undefined}
         headerSublabels={columnHeaderSublabels(
           state.data.xpGameweek,
           state.data.fixtureGameweeks,
@@ -233,42 +259,13 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
 // Subcomponents
 // ---------------------------------------------------------------------------
 
-function toJoined(
-  p: Player,
-  xp: { xp: number; xp_h3: number | null; xp_h5: number | null } | undefined,
-  upcoming: UpcomingFixtures | undefined,
-  stats: PlayerStatValues | undefined,
-): JoinedPlayer {
-  // FPL ships `form` as a stringified decimal; coerce to number for sort.
-  const formNum = parseFloat(p.form);
-  return {
-    id: p.id,
-    name: p.name,
-    team: p.team,
-    position: p.position,
-    price: p.price,
-    total_points: p.total_points,
-    form: Number.isNaN(formNum) ? 0 : formNum,
-    xp: xp?.xp ?? null,
-    xp_h3: xp?.xp_h3 ?? null,
-    xp_h5: xp?.xp_h5 ?? null,
-    defcon: p.defcon,
-    defcon_per_90: p.defcon_per_90,
-    selected_by_percent: p.selected_by_percent,
-    points_per_game: p.points_per_game,
-    minutes: p.minutes,
-    goals_scored: p.goals_scored,
-    assists: p.assists,
-    clean_sheets: p.clean_sheets,
-    bonus: p.bonus,
-    bps: p.bps,
-    ict_index: p.ict_index,
-    expected_goals: p.expected_goals,
-    expected_assists: p.expected_assists,
-    cost_change_event: p.cost_change_event,
-    ...playerFixtureFields(upcoming, p.team),
-    stats: stats ?? null,
-  };
+/** Tapping the sorted column flips its direction; tapping another
+ *  sorts by it in its natural direction. */
+function nextSort(current: SortState, key: FieldKey): SortState {
+  if (current.field === key) {
+    return { field: key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
+  }
+  return { field: key, dir: FIELD_DEFS[key].defaultSortDir };
 }
 
 function SearchBar({
@@ -297,24 +294,38 @@ function SearchBar({
 }
 
 function ControlBar({
+  layout,
+  onChangeLayout,
   filterCount,
   onOpenFilter,
   onOpenColumns,
 }: {
+  layout: PlayersLayout;
+  onChangeLayout: (next: PlayersLayout) => void;
   filterCount: number;
   onOpenFilter: () => void;
-  onOpenColumns: () => void;
+  /** Omitted when the layout's columns are fixed. */
+  onOpenColumns?: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
 
   return (
     <View style={styles.controlBar}>
-      <ControlButton
-        label={filterCount > 0 ? `Filter (${filterCount})` : 'Filter'}
-        active={filterCount > 0}
-        onPress={onOpenFilter}
-      />
-      <ControlButton label="Columns" onPress={onOpenColumns} />
+      <View style={styles.layoutToggle}>
+        <SegmentedControl
+          options={LAYOUT_OPTIONS}
+          value={layout}
+          onChange={onChangeLayout}
+        />
+      </View>
+      <View style={styles.controlButtons}>
+        <ControlButton
+          label={filterCount > 0 ? `Filter (${filterCount})` : 'Filter'}
+          active={filterCount > 0}
+          onPress={onOpenFilter}
+        />
+        {onOpenColumns ? <ControlButton label="Columns" onPress={onOpenColumns} /> : null}
+      </View>
     </View>
   );
 }
@@ -346,7 +357,11 @@ const makeStyles = (colors: Colors) =>
     controlBar: {
       flexDirection: 'row',
       justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: spacing.md,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.md,
     },
+    layoutToggle: { flex: 1 },
+    controlButtons: { flexDirection: 'row', gap: spacing.md },
   });

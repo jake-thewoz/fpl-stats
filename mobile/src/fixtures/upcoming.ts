@@ -14,6 +14,10 @@ export type UpcomingFixtures = {
   clubShortNameById: ReadonlyMap<number, string>;
 };
 
+/** The fixture strip column shows the first few of the gameweeks the
+ *  response covers; the gameweek grid shows them all. */
+export const FIXTURE_STRIP_GAMEWEEKS = 3;
+
 /** Hardest rating on FPL's scale. A blank gameweek scores no points, so
  *  it counts as the hardest possible fixture when averaging a run. */
 export const HARDEST_DIFFICULTY = 5;
@@ -45,15 +49,28 @@ export function averageDifficulty(run: readonly GameweekFixtures[]): number | nu
   return ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length;
 }
 
-/** The fixture fields of a `JoinedPlayer` for a player at `club`. Null
- *  while fixtures are loading or when the club isn't in the response. */
+/** The fixture strip fields of a `JoinedPlayer` for a player at `club`:
+ *  the first `FIXTURE_STRIP_GAMEWEEKS`. Null while fixtures are loading or
+ *  when the club isn't in the response. */
 export function playerFixtureFields(
   upcoming: UpcomingFixtures | undefined,
   club: string,
 ): { fixtures: readonly GameweekFixtures[] | null; fixture_difficulty: number | null } {
-  const run = upcoming?.byClub.get(club);
+  const run = upcoming?.byClub.get(club)?.slice(0, FIXTURE_STRIP_GAMEWEEKS);
   if (run == null) return { fixtures: null, fixture_difficulty: null };
   return { fixtures: run, fixture_difficulty: averageDifficulty(run) };
+}
+
+/** A club's fixtures in one gameweek, or null when that gameweek or the
+ *  club isn't in the response. */
+export function clubFixturesInGameweek(
+  upcoming: UpcomingFixtures | undefined,
+  club: string,
+  gameweek: number,
+): GameweekFixtures | null {
+  const index = upcoming?.gameweeks.indexOf(gameweek) ?? -1;
+  if (upcoming == null || index < 0) return null;
+  return upcoming.byClub.get(club)?.[index] ?? null;
 }
 
 /** FPL's own convention: capitals for a home game, lower case away. */

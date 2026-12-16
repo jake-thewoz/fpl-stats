@@ -8,6 +8,18 @@
  */
 import type { GameweekFixtures } from '../fixtures/upcoming';
 import type { PlayerStatKey, PlayerStatValues } from '../api/playerStats';
+import type { GameweekFieldKey } from './gameweeks';
+
+/** One cell of the gameweek grid: a club's fixtures that gameweek and
+ *  the player's xP for them. */
+export type GameweekCell = {
+  gameweek: number;
+  /** Null when xP for that gameweek isn't available. */
+  xp: number | null;
+  /** Empty for a blank gameweek, two for a double; null while fixtures
+   *  load or if the club is missing from them. */
+  fixtures: GameweekFixtures | null;
+};
 
 /** Common per-player view model used on both Players and My Team. */
 export type JoinedPlayer = {
@@ -55,6 +67,9 @@ export type JoinedPlayer = {
   fixtures: readonly GameweekFixtures[] | null;
   /** Average FPL difficulty of `fixtures`, for sorting and filtering. */
   fixture_difficulty: number | null;
+  /** The gameweek grid's cells, nearest gameweek first. Empty when the
+   *  screen doesn't show the grid. */
+  gameweeks: readonly GameweekCell[];
   /** The rest of FPL's per-player stats, from `/players/stats`. null
    *  while they load; the table renders without them. */
   stats: PlayerStatValues | null;
@@ -83,6 +98,7 @@ export type FieldKey =
   | 'expected_goals'
   | 'expected_assists'
   | 'cost_change_event'
+  | GameweekFieldKey
   | PlayerStatKey;
 
 /** Numeric-range filter (min and/or max nullable for "no bound"). */
@@ -108,6 +124,10 @@ export const EMPTY_FILTER: FilterState = {
 };
 
 export type SortDir = 'asc' | 'desc';
+
+/** How the Players tab lays out the list; the first is the default. */
+export const PLAYERS_LAYOUTS = ['table', 'gameweeks'] as const;
+export type PlayersLayout = (typeof PLAYERS_LAYOUTS)[number];
 
 export type SortState = {
   /** Which column the user is sorting by. */

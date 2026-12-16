@@ -27,6 +27,7 @@ function squad(specs: RowSpec[]): MyTeamRow[] {
     xp: spec.xp,
     xp_h3: null,
     xp_h5: null,
+    gameweeks: [],
     defcon: 0,
     defcon_per_90: null,
     selected_by_percent: 0,

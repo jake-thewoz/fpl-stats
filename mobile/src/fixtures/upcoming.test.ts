@@ -1,7 +1,9 @@
 import type { ClubFixture, FixturesUpcomingResponse } from '../api/fixturesUpcoming';
 import {
   HARDEST_DIFFICULTY,
+  FIXTURE_STRIP_GAMEWEEKS,
   averageDifficulty,
+  clubFixturesInGameweek,
   gameweekRangeLabel,
   indexUpcomingFixtures,
   opponentLabel,
@@ -18,17 +20,29 @@ function fixture(
 
 const RESPONSE: FixturesUpcomingResponse = {
   schema_version: 1,
-  gameweeks: [7, 8, 9],
+  gameweeks: [7, 8, 9, 10, 11],
   teams: [
     {
       id: 1,
       short_name: 'ARS',
-      fixtures: [[fixture('MUN', 4)], [fixture('MCI', 4, false)], []],
+      fixtures: [
+        [fixture('MUN', 4)],
+        [fixture('MCI', 4, false)],
+        [],
+        [fixture('LEE', 2), fixture('BOU', 3, false)],
+        [fixture('CHE', 4)],
+      ],
     },
     {
       id: 13,
       short_name: 'MCI',
-      fixtures: [[fixture('BUR', 1)], [fixture('ARS', 4)], [fixture('FUL', 2)]],
+      fixtures: [
+        [fixture('BUR', 1)],
+        [fixture('ARS', 4)],
+        [fixture('FUL', 2)],
+        [fixture('LIV', 5)],
+        [fixture('LIV', 5)],
+      ],
     },
   ],
 };
@@ -59,9 +73,9 @@ describe('averageDifficulty', () => {
 describe('playerFixtureFields', () => {
   const upcoming = indexUpcomingFixtures(RESPONSE);
 
-  it("joins a player to their club's run", () => {
+  it("joins a player to the first gameweeks of their club's run", () => {
     const fields = playerFixtureFields(upcoming, 'MCI');
-    expect(fields.fixtures).toHaveLength(3);
+    expect(fields.fixtures).toHaveLength(FIXTURE_STRIP_GAMEWEEKS);
     expect(fields.fixture_difficulty).toBeCloseTo(7 / 3);
   });
 
@@ -73,6 +87,21 @@ describe('playerFixtureFields', () => {
 
   it('maps club ids to short names', () => {
     expect(upcoming.clubShortNameById.get(13)).toBe('MCI');
+  });
+});
+
+describe('clubFixturesInGameweek', () => {
+  const upcoming = indexUpcomingFixtures(RESPONSE);
+
+  it("finds a club's fixtures by gameweek, past the fixture strip", () => {
+    expect(clubFixturesInGameweek(upcoming, 'ARS', 10)).toHaveLength(2);
+    expect(clubFixturesInGameweek(upcoming, 'ARS', 9)).toEqual([]);
+  });
+
+  it('is null for a gameweek or club the response lacks', () => {
+    expect(clubFixturesInGameweek(upcoming, 'ARS', 12)).toBeNull();
+    expect(clubFixturesInGameweek(upcoming, 'XYZ', 7)).toBeNull();
+    expect(clubFixturesInGameweek(undefined, 'ARS', 7)).toBeNull();
   });
 });
 

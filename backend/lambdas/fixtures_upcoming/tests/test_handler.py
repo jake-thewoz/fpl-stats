@@ -23,7 +23,7 @@ from schemas import SCHEMA_VERSION  # noqa: E402
 # GW n's deadline is n weeks after SEASON_START. The default clock sits an
 # hour after GW2's deadline: GW2 is live, so the window starts at GW3.
 SEASON_START = datetime(2025, 8, 1, 17, 30, tzinfo=timezone.utc)
-SEASON_GAMEWEEKS = 6
+SEASON_GAMEWEEKS = 8
 
 
 def _deadline(gw_id: int) -> datetime:
@@ -138,7 +138,7 @@ def test_window_starts_after_the_live_gameweek(mock_table):
     body = _body(mock_table, [])
 
     assert body["schema_version"] == SCHEMA_VERSION
-    assert body["gameweeks"] == [3, 4, 5]
+    assert body["gameweeks"] == [3, 4, 5, 6, 7]
     assert len(body["gameweeks"]) == UPCOMING_GAMEWEEK_COUNT
 
 
@@ -180,11 +180,11 @@ def test_blank_gameweek_is_an_empty_list_and_double_is_two_by_kickoff(mock_table
 def test_fixtures_outside_the_window_are_left_out(mock_table):
     body = _body(mock_table, [
         _fixture(200, event=2, team_h=ARSENAL, team_a=VILLA),
-        _fixture(600, event=6, team_h=ARSENAL, team_a=VILLA),
+        _fixture(800, event=8, team_h=ARSENAL, team_a=VILLA),
         _fixture(900, event=None, team_h=ARSENAL, team_a=VILLA),
     ])
 
-    assert _team(body, "ARS")["fixtures"] == [[], [], []]
+    assert _team(body, "ARS")["fixtures"] == [[]] * UPCOMING_GAMEWEEK_COUNT
 
 
 def test_teams_carry_ids_and_are_sorted_by_short_name(mock_table):

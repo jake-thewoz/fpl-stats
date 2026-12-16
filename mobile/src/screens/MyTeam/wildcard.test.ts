@@ -39,6 +39,7 @@ function row(
     stats: null,
     fixtures: null,
     fixture_difficulty: null,
+    gameweeks: [],
     squadSlot: 0,
     isStarter: false,
     isCaptain: false,
