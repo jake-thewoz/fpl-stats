@@ -6,8 +6,8 @@ Pairs are built one season at a time through the Phase 2 feature
 pipeline, then per-component-per-position weights are mean-matched
 against actual outcomes on the training set.
 
-A ship gate compares old and new weights on validation (see
-``fit_gate.py``). The coefficients are written only if it passes, or
+A ship gate compares old and new weights on validation and on a replay
+of every archive season (see ``fit_gate.py``). The coefficients are written only if it passes, or
 with ``--force``.
 
 Outputs (overwriting in-place, never with ``--dry-run``):
@@ -68,9 +68,11 @@ from fit import (  # noqa: E402
 )
 from fit_gate import (  # noqa: E402
     evaluate_ship_gate,
+    replay_season_comparison,
     sanity_checks,
     validation_metrics,
 )
+from replay_predictions import FplDifficultyStrength  # noqa: E402
 from report import render_fit_report  # noqa: E402
 from season_archive import (  # noqa: E402
     ARCHIVE_SEASONS,
@@ -257,7 +259,17 @@ def main(argv: list[str] | None = None) -> int:
     metrics_before = validation_metrics(validation)
     metrics_after = validation_metrics(validation_after)
     checks = sanity_checks(coefs_before, coefs_after)
-    gate = evaluate_ship_gate(before=metrics_before, after=metrics_after, checks=checks)
+    # FPL difficulty, because that is the strength source production uses.
+    replay = []
+    for season in archive_seasons:
+        log.info("Replaying %s with old and new weights", season.season)
+        replay.append(replay_season_comparison(
+            season=season, coefs_before=coefs_before, coefs_after=coefs_after,
+            priors=priors, window=window, fixture_strength=FplDifficultyStrength(),
+        ))
+    gate = evaluate_ship_gate(
+        before=metrics_before, after=metrics_after, checks=checks, replay=replay,
+    )
 
     fit_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     report = render_fit_report(
@@ -269,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         kept=weight_fit.kept,
         metrics_before=metrics_before,
         metrics_after=metrics_after,
+        replay=replay,
         checks=checks,
         gate=gate,
         fit_date=fit_date,

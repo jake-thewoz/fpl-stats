@@ -1,14 +1,23 @@
 """Checks a fit must pass before its weights are written.
 
-Two layers: sanity checks on the weights themselves (no sign flip,
-nothing absurd), and the ship gate, which compares old and new weights
-on the validation set and only lets the new ones through if they are
-better overall without hurting any position.
+Three layers: sanity checks on the weights themselves (no sign flip,
+nothing absurd); the validation check, which compares old and new
+weights on the current season's last rounds; and the archive replay
+check, which predicts every player in every archive gameweek with both
+sets of weights, the way the app does, and compares how well each ranks
+players.
+
+The validation pairs only hold players who played, with their real
+minutes, so they can't see how the weights behave once the chance of
+playing is a guess. The replay can. It ranks by Spearman ρ, not MAE:
+most players score 0 in a given week, so MAE rewards predicting low
+across the board, and that isn't what picking players needs.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from backtest import spearman_overall as backtest_spearman_overall
 from fit import (
     FIT_COMPONENTS,
     POSITION_NAMES,
@@ -18,7 +27,11 @@ from fit import (
     spearman_overall,
     spearman_per_position,
 )
+from replay_accuracy_report import DEFAULT_FIRST_SCORED_GAMEWEEK, SCORED_MODEL, single_gameweek_rows
+from replay_predictions import FixtureStrength
+from season_data import SeasonData
 from xp_v2 import V2Coefficients
+from xp_v2_features import FeatureWindow, PositionPriors
 
 MIN_PLAUSIBLE_WEIGHT = 0.05
 MAX_PLAUSIBLE_WEIGHT = 5.0
@@ -27,6 +40,9 @@ MAX_PLAUSIBLE_WEIGHT = 5.0
 MAX_POSITION_MAE_REGRESSION = 0.01
 # Largest drop in overall Spearman ρ allowed.
 MAX_SPEARMAN_DROP = 0.005
+# The new weights fail if they rank players worse in more than this share
+# of archive seasons.
+MAX_REPLAY_SEASONS_WORSE_SHARE = 0.5
 
 
 @dataclass(frozen=True)
@@ -45,6 +61,20 @@ class ValidationMetrics:
 
 
 @dataclass(frozen=True)
+class ReplaySeasonComparison:
+    """Spearman ρ of every player's single-gameweek prediction against
+    actual points over one archive season, with old and new weights."""
+
+    season: str
+    spearman_before: float
+    spearman_after: float
+
+    @property
+    def worse(self) -> bool:
+        return self.spearman_after < self.spearman_before
+
+
+@dataclass(frozen=True)
 class ShipGate:
     failures: list[str]
 
@@ -59,6 +89,29 @@ def validation_metrics(pairs: list[FitPair]) -> ValidationMetrics:
         spearman_overall=spearman_overall(pairs),
         mae_by_position=mae_per_position(pairs),
         spearman_by_position=spearman_per_position(pairs),
+    )
+
+
+def replay_season_comparison(
+    *,
+    season: SeasonData,
+    coefs_before: V2Coefficients,
+    coefs_after: V2Coefficients,
+    priors: PositionPriors,
+    window: FeatureWindow,
+    fixture_strength: FixtureStrength,
+) -> ReplaySeasonComparison:
+    def spearman_with(coefs: V2Coefficients) -> float:
+        rows = single_gameweek_rows(
+            season=season, first_gameweek=DEFAULT_FIRST_SCORED_GAMEWEEK, coefs=coefs,
+            priors=priors, window=window, fixture_strength=fixture_strength,
+        )
+        return backtest_spearman_overall(rows, model=SCORED_MODEL)
+
+    return ReplaySeasonComparison(
+        season=season.season,
+        spearman_before=spearman_with(coefs_before),
+        spearman_after=spearman_with(coefs_after),
     )
 
 
@@ -94,6 +147,7 @@ def evaluate_ship_gate(
     before: ValidationMetrics,
     after: ValidationMetrics,
     checks: list[SanityCheck],
+    replay: list[ReplaySeasonComparison],
 ) -> ShipGate:
     """Every rule the new weights broke, as a sentence. Empty means ship."""
     failures: list[str] = []
@@ -123,6 +177,13 @@ def evaluate_ship_gate(
                 f"Overall Spearman ρ dropped by more than {MAX_SPEARMAN_DROP} "
                 f"({before.spearman_overall:.3f} → {after.spearman_overall:.3f})."
             )
+
+    worse_seasons = [comparison.season for comparison in replay if comparison.worse]
+    if replay and len(worse_seasons) > len(replay) * MAX_REPLAY_SEASONS_WORSE_SHARE:
+        failures.append(
+            f"Archive replay ranks players worse in {len(worse_seasons)} of {len(replay)} "
+            f"seasons ({', '.join(worse_seasons)})."
+        )
 
     for check in checks:
         if not check.ok:
