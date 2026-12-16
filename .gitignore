@@ -13,5 +13,5 @@ amplify/#current-cloud-backend
 /package-lock.json
 
 # Downloaded FPL archive seasons (backend/scripts/season_archive.py).
-.season_cache/
+.season_cache
 backend/scripts/spikes/flag_history/
