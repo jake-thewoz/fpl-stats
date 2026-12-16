@@ -94,6 +94,9 @@ type Props<T extends JoinedPlayer> = {
   columns: FieldKey[];
   sort: SortState;
   onTapHeader: (key: FieldKey) => void;
+  /** Long-pressing a header opens the column's menu; omitted, it does
+   *  nothing beyond a tap. */
+  onLongPressHeader?: (key: FieldKey) => void;
   /** Header text in place of a column's short label, e.g. the actual
    *  gameweek over a gameweek grid column. */
   headerLabels?: Partial<Record<FieldKey, string>>;
@@ -127,6 +130,7 @@ export function PlayerListTable<T extends JoinedPlayer>({
   columns,
   sort,
   onTapHeader,
+  onLongPressHeader,
   headerLabels,
   columnWidths,
   nameWidth = NAME_WIDTH,
@@ -369,6 +373,14 @@ export function PlayerListTable<T extends JoinedPlayer>({
                   <Pressable
                     key={c}
                     onPress={() => onTapHeader(c)}
+                    onLongPress={
+                      onLongPressHeader == null ? undefined : () => onLongPressHeader(c)
+                    }
+                    accessibilityHint={
+                      onLongPressHeader == null
+                        ? undefined
+                        : 'Long-press to sort, filter, move or hide'
+                    }
                     style={({ pressed }) => [
                       styles.headerCell,
                       narrow && styles.gameweekHeaderCell,

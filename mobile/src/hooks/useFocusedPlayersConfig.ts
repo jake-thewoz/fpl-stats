@@ -4,11 +4,9 @@ import { DEFAULT_COLUMNS, DEFAULT_SORT } from '../players/fields';
 import {
   loadColumns,
   loadFilters,
-  loadPlayersFilters,
   loadSort,
   saveColumns,
   saveFilters,
-  savePlayersFilters,
   saveSort,
 } from '../players/storage';
 import {
@@ -27,33 +25,13 @@ export type FocusedPlayersConfig = {
   setSort: (next: SortState) => void;
 };
 
-export type FiltersScope = 'shared' | 'players';
-
-const FILTER_STORAGE: Record<
-  FiltersScope,
-  { load: () => Promise<FilterState>; save: (filters: FilterState) => Promise<void> }
-> = {
-  shared: { load: loadFilters, save: saveFilters },
-  players: { load: loadPlayersFilters, save: savePlayersFilters },
-};
-
 /**
- * Players-list view config (visible columns, applied filters, sort
- * order) shared between the Players and My Team screens via a single
- * set of AsyncStorage keys. Re-reads on screen focus so a change made
- * on either screen propagates back when the user returns. Setters
- * persist in the background — the UI doesn't wait.
- *
- * Replaces the duplicated load-on-focus + setter-with-save blocks
- * that PlayersScreen and MyTeamScreen used to maintain in parallel.
- *
- * Filters are the exception: the Players tab passes `'players'` to keep
- * its own, since its quick filters would otherwise filter My Team too.
+ * My Team's list config (visible columns, applied filters, sort order),
+ * re-read on screen focus. Setters persist in the background — the UI
+ * doesn't wait. Players used to share these keys; since saved views
+ * (#294) it keeps its own, and its first load copies these.
  */
-export function useFocusedPlayersConfig(
-  filtersScope: FiltersScope = 'shared',
-): FocusedPlayersConfig {
-  const filterStorage = FILTER_STORAGE[filtersScope];
+export function useFocusedPlayersConfig(): FocusedPlayersConfig {
   const [columns, setColumnsState] = useState<FieldKey[]>(DEFAULT_COLUMNS);
   const [filters, setFiltersState] = useState<FilterState>(EMPTY_FILTER);
   const [sort, setSortState] = useState<SortState>(DEFAULT_SORT);
@@ -61,7 +39,7 @@ export function useFocusedPlayersConfig(
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      Promise.all([loadColumns(), filterStorage.load(), loadSort()]).then(([c, f, s]) => {
+      Promise.all([loadColumns(), loadFilters(), loadSort()]).then(([c, f, s]) => {
         if (!alive) return;
         setColumnsState(c);
         setFiltersState(f);
@@ -70,20 +48,17 @@ export function useFocusedPlayersConfig(
       return () => {
         alive = false;
       };
-    }, [filterStorage]),
+    }, []),
   );
 
   const setColumns = useCallback((next: FieldKey[]) => {
     setColumnsState(next);
     saveColumns(next);
   }, []);
-  const setFilters = useCallback(
-    (next: FilterState) => {
-      setFiltersState(next);
-      filterStorage.save(next);
-    },
-    [filterStorage],
-  );
+  const setFilters = useCallback((next: FilterState) => {
+    setFiltersState(next);
+    saveFilters(next);
+  }, []);
   const setSort = useCallback((next: SortState) => {
     setSortState(next);
     saveSort(next);

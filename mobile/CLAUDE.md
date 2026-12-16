@@ -61,7 +61,8 @@ Server data goes through TanStack Query, cached per endpoint and persisted to As
 - **`useQueryState(queries, data)`** — screen state (loading/ok/error) + `refreshing` / `onRefresh` / `onRetry` over the queries a screen is built from. Derive `data` yourself in a `useMemo` over each query's `.data`. The default for any data screen. Also refetches stale queries when the screen regains focus.
 - **`useMyTeam(teamId, { freeHitFallback })`** — a squad joined with players + live points, built from cached endpoint queries (dependent picks/live). Shared by My Team, Players and Friend Team. The Free Hit fallback (show last GW's squad instead of the FH eleven) is on by default for the user's own team; Friend Team turns it off to show what the friend is actually playing.
 - **`useFocusedTeamId()`** — reads the user's FPL team id from storage on every screen focus. Returns `string | null | undefined` (the tri-state of "loading", "not set", "set"). Use whenever a screen needs the current team id; **don't roll your own** `let alive = true` + `getFplTeamId().then(...)` ceremony.
-- **`useFocusedPlayersConfig()`** — bundles the columns/filters/sort load-on-focus + persisting setters shared between Players and My Team. Don't reimplement.
+- **`useFocusedPlayersConfig()`** — My Team's columns/filters/sort, load-on-focus + persisting setters. Don't reimplement.
+- **`usePlayersViews()`** — the Players tab's saved views (#294): each holds columns, sort and filters, and table changes save into the active one. Pure logic in `src/players/views.ts`.
 - **`useParallelQueries(keys, queryFor)`** — sibling to `useQueryState` for the per-key parallel pattern ("render placeholder rows immediately, fill in as fetches resolve"). Errors come through unwrapped on `state.error: unknown`; consumers branch on `instanceof DomainError` to derive the UI state. See `FriendsScreen.tsx`.
 
 If you need team-id + a follow-on fetch (like Players' `ownedIds`), pair `useFocusedTeamId()` with the query hook at the call site rather than forcing it through the team-id hook — those two cases are deliberately separate.
@@ -74,10 +75,11 @@ If you need team-id + a follow-on fetch (like Players' `ownedIds`), pair `useFoc
 
 ## Dialogs — `src/components/dialog/`
 
-New modal dialogs compose three primitives:
+New modal dialogs compose these primitives:
 
 - **`DialogShell`** — Modal + WebShell + topBar with optional left action (Clear/Cancel) and required right action (Done/Apply). When `leftAction` is absent, the symmetric placeholder keeps the title centered.
 - **`CheckRow`** — checkbox row primitive with optional `hint` line.
+- **`ActionRow`** — a row that runs an action (optional muted `detail`, `destructive` coral label), e.g. the column menu.
 - **`Section`** — uppercase title + optional hint paragraph + body block with hairline borders.
 
 `DialogShell` is scroll-agnostic: dialogs that need to scroll wrap their body content in a `ScrollView` themselves. Examples: `FilterDialog.tsx`, `ColumnPickerDialog.tsx`, `PositionFilterDialog.tsx` — each is a focused body wrapped in `<DialogShell>`.
