@@ -11,7 +11,7 @@ cdk.out
 .deploy-outputs*
 
 # Python (Lambda handlers)
-.venv/
+.venv
 __pycache__/
 *.pyc
 .pytest_cache/
