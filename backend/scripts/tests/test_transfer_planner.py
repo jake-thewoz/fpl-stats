@@ -1,6 +1,8 @@
 """Transfer planner tests on a hand-built pool, answers worked out by hand."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from compute import HIT_COST_POINTS, suggest_transfer_bundles
 from schemas import Player
 from squad_optimizer import SquadRules
@@ -113,3 +115,22 @@ def test_four_from_one_club_can_be_kept_but_not_added_to():
     plan = _plan(_options({16: (9.0,), 19: (9.0,)}, horizon=1, club=clubs), free_transfers=2)
     assert _moves(plan) == [(9, 19)]
 
+
+
+def test_never_buys_and_sells_the_same_player_in_one_week():
+    # Selling DEF 3 raises more than buying him back costs, which would
+    # fund the MID upgrade 6 -> 16. Doing both in one week leaves the
+    # squad unchanged, so it must not be allowed (#283). Other defenders
+    # cost what 3 sells for, so there's no real way to raise the money.
+    upgrade_cost = PRICE + 5
+    options = [
+        replace(o, sell_price=upgrade_cost) if o.player_id == 3 else o
+        for o in _options({16: (9.0,)}, horizon=1,
+                          price={16: upgrade_cost, 13: upgrade_cost, 14: upgrade_cost,
+                                 15: upgrade_cost})
+    ]
+    plan = _plan(options, free_transfers=2)
+
+    for week in plan.weeks:
+        assert not set(week.sold) & set(week.bought)
+    assert 16 not in plan.weeks[0].bought
