@@ -29,6 +29,7 @@ const KEY_SORT = 'mobile.sort.v1';
 const KEY_INTRODUCED_COLUMNS = 'mobile.columns.introduced.v1';
 const KEY_PLAYERS_LAYOUT = 'mobile.players.layout.v1';
 const KEY_GRID_SORT = 'mobile.players.gridSort.v1';
+const KEY_PLAYERS_FILTERS = 'mobile.players.filters.v1';
 
 function isFieldKey(value: unknown): value is FieldKey {
   return typeof value === 'string' && value in FIELD_DEFS;
@@ -89,20 +90,41 @@ export async function saveColumns(columns: FieldKey[]): Promise<void> {
   await AsyncStorage.setItem(KEY_COLUMNS, JSON.stringify(columns));
 }
 
+function parseFilters(raw: string): FilterState {
+  const parsed = JSON.parse(raw) as Partial<FilterState>;
+  return {
+    positions: Array.isArray(parsed.positions) ? parsed.positions : [],
+    teams: Array.isArray(parsed.teams) ? parsed.teams : [],
+    ranges:
+      typeof parsed.ranges === 'object' && parsed.ranges != null ? parsed.ranges : {},
+    nailedOnly: parsed.nailedOnly === true,
+    hideOwned: parsed.hideOwned === true,
+  };
+}
+
 export async function loadFilters(): Promise<FilterState> {
   try {
     const raw = await AsyncStorage.getItem(KEY_FILTERS);
-    if (!raw) return EMPTY_FILTER;
-    const parsed = JSON.parse(raw) as Partial<FilterState>;
-    return {
-      positions: Array.isArray(parsed.positions) ? parsed.positions : [],
-      teams: Array.isArray(parsed.teams) ? parsed.teams : [],
-      ranges:
-        typeof parsed.ranges === 'object' && parsed.ranges != null ? parsed.ranges : {},
-    };
+    return raw ? parseFilters(raw) : EMPTY_FILTER;
   } catch {
     return EMPTY_FILTER;
   }
+}
+
+/** The Players tab's own filters. Its quick filters change often, and
+ *  sharing them would filter My Team too. The first load starts from
+ *  the shared filters, so nothing a user had set disappears. */
+export async function loadPlayersFilters(): Promise<FilterState> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_PLAYERS_FILTERS);
+    return raw ? parseFilters(raw) : await loadFilters();
+  } catch {
+    return EMPTY_FILTER;
+  }
+}
+
+export async function savePlayersFilters(filters: FilterState): Promise<void> {
+  await AsyncStorage.setItem(KEY_PLAYERS_FILTERS, JSON.stringify(filters));
 }
 
 export async function saveFilters(filters: FilterState): Promise<void> {

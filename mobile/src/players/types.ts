@@ -115,12 +115,18 @@ export type FilterState = {
   teams: string[];
   /** One range entry per numeric field key. */
   ranges: Partial<Record<FieldKey, RangeFilter>>;
+  /** Only players who start most of their club's matches. */
+  nailedOnly: boolean;
+  /** Drop players in the user's squad. */
+  hideOwned: boolean;
 };
 
 export const EMPTY_FILTER: FilterState = {
   positions: [],
   teams: [],
   ranges: {},
+  nailedOnly: false,
+  hideOwned: false,
 };
 
 export type SortDir = 'asc' | 'desc';

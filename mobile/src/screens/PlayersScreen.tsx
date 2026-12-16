@@ -23,6 +23,7 @@ import { ControlButton } from '../components/ControlButton';
 import { FilterDialog } from '../components/FilterDialog';
 import { PlayerListTable } from '../components/PlayerListTable';
 import { PlayerNameCell } from '../components/PlayerNameCell';
+import { QuickFilterBar } from '../components/QuickFilterBar';
 import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
 import {
   FIELD_DEFS,
@@ -38,6 +39,7 @@ import {
 } from '../players/gameweeks';
 import { toJoinedPlayer } from '../players/join';
 import { POSITION_CODES } from '../players/positions';
+import { quickFilterChipIds } from '../players/quickFilters';
 import type { FieldKey, JoinedPlayer, PlayersLayout, SortState } from '../players/types';
 import type { PlayersScreenProps } from '../navigation/types';
 import {
@@ -117,10 +119,11 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
     data,
   );
 
-  // Columns / filters / sort are shared with the My Team tab via a
-  // single set of AsyncStorage keys; the hook re-reads on focus.
+  // Columns and sort are shared with the My Team tab; filters are the
+  // Players tab's own, since its quick filters change often. The hook
+  // re-reads on focus.
   const { columns, filters, sort, setColumns, setFilters, setSort } =
-    useFocusedPlayersConfig();
+    useFocusedPlayersConfig('players');
   const { layout, gridSort, setLayout, setGridSort } = usePlayersLayout();
   const showGrid = layout === 'gameweeks';
   const activeSort = showGrid ? gridSort : sort;
@@ -170,9 +173,19 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
     return [...set].sort();
   }, [players]);
 
+  const gameweeksPlayed =
+    state.status === 'ok' ? gameweeksPlayedBefore(state.data.xpGameweek) : null;
+  const priceBounds = useMemo(() => {
+    if (players.length === 0) return null;
+    const prices = players.map((p) => p.price);
+    return { cheapest: Math.min(...prices), dearest: Math.max(...prices) };
+  }, [players]);
+  const quickChips = useMemo(() => quickFilterChipIds(filters), [filters]);
+
   const filteredSorted = useMemo(
-    () => applyAll(players, searchQuery, filters, activeSort),
-    [players, searchQuery, filters, activeSort],
+    () =>
+      applyAll(players, searchQuery, filters, activeSort, { ownedIds, gameweeksPlayed }),
+    [players, searchQuery, filters, activeSort, ownedIds, gameweeksPlayed],
   );
 
   const onTapColumnHeader = useCallback(
@@ -197,11 +210,17 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
       <ControlBar
         layout={layout}
         onChangeLayout={setLayout}
-        filterCount={activeFilterCount(filters)}
+        filterCount={activeFilterCount(filters, quickChips)}
         onOpenFilter={() => setFiltersOpen(true)}
         onOpenColumns={showGrid ? undefined : () => setColumnsOpen(true)}
       />
-      <ActiveFilterChips filters={filters} onChange={setFilters} />
+      <QuickFilterBar
+        filters={filters}
+        onChange={setFilters}
+        positions={POSITION_CODES}
+        priceBounds={priceBounds}
+      />
+      <ActiveFilterChips filters={filters} onChange={setFilters} hidden={quickChips} />
       <PlayerListTable
         data={filteredSorted}
         columns={showGrid ? gridColumns(state.data.gridGameweeks.length) : columns}
@@ -214,7 +233,7 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
           state.data.xpGameweek,
           state.data.fixtureGameweeks,
         )}
-        gameweeksPlayed={gameweeksPlayedBefore(state.data.xpGameweek)}
+        gameweeksPlayed={gameweeksPlayed}
         getId={(p) => p.id}
         renderNameCell={(p) => (
           <PlayerNameCell
