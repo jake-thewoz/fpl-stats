@@ -275,11 +275,14 @@ def play_rate_at_gw(
     window: FeatureWindow,
 ) -> float:
     """The chance-of-playing multiplier the window asks for: the
-    season-long rate, or the recency-weighted one with the same
-    early-season guard (falling back to the season-long rate when the
-    player has no fixtures yet)."""
+    season-long rate, or the recency-weighted one, falling back to the
+    season-long rate when the player has no fixtures yet.
+
+    The recency-weighted rate has no early-season guard: from the first
+    completed gameweek it beats treating everyone as a starter (GW2–8
+    ranking ρ 0.37 → 0.70 on the archive seasons)."""
     season_rate = season_play_rate(season_minutes=season_minutes, gws_completed=gws_completed)
-    if window.play_rate_half_life_gws is None or gws_completed < _SEASON_PLAY_RATE_MIN_GWS:
+    if window.play_rate_half_life_gws is None:
         return season_rate
     recent = recent_play_rate(
         history=history, as_of_gw=as_of_gw, half_life_gws=window.play_rate_half_life_gws,

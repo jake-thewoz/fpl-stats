@@ -627,10 +627,19 @@ def test_play_rate_at_gw_falls_back_to_season_rate_without_fixtures() -> None:
     assert rate == pytest.approx(season_play_rate(season_minutes=90, gws_completed=gws_completed))
 
 
-def test_play_rate_at_gw_keeps_the_early_season_guard() -> None:
+def test_play_rate_at_gw_uses_recent_minutes_from_the_first_gameweek() -> None:
     benched = [_row(round_=1, minutes=0), _row(round_=2, minutes=0)]
 
-    rate = play_rate_at_gw(history=benched, season_minutes=0, as_of_gw=3, gws_completed=2,
-                           window=_DEFAULT_WINDOW)
+    recent = play_rate_at_gw(history=benched, season_minutes=0, as_of_gw=3, gws_completed=2,
+                             window=_DEFAULT_WINDOW)
+    season = play_rate_at_gw(history=benched, season_minutes=0, as_of_gw=3, gws_completed=2,
+                             window=FeatureWindow(play_rate_half_life_gws=None))
 
-    assert rate == 1.0
+    assert recent == 0.0
+    # The season-long rate keeps its guard: too few gameweeks to trust.
+    assert season == 1.0
+
+
+def test_play_rate_at_gw_before_any_gameweek_is_full() -> None:
+    assert play_rate_at_gw(history=[], season_minutes=0, as_of_gw=1, gws_completed=0,
+                           window=_DEFAULT_WINDOW) == 1.0
