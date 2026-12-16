@@ -30,7 +30,9 @@ log.setLevel(logging.INFO)
 BOOTSTRAP_KEY = {"pk": "fpl#bootstrap", "sk": "latest"}
 FIXTURES_KEY = {"pk": "fpl#fixtures", "sk": "latest"}
 
-UPCOMING_GAMEWEEK_COUNT = 3
+# Five gameweeks: the Players tab's gameweek grid shows five; the fixture
+# strip column shows the first three.
+UPCOMING_GAMEWEEK_COUNT = 5
 
 
 def _response(status: int, body: dict[str, Any]) -> dict[str, Any]:

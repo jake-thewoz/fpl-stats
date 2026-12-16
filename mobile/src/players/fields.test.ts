@@ -7,6 +7,7 @@ import {
   gameweeksPlayedBefore,
   heatCeiling,
 } from './fields';
+import { GAMEWEEK_FIELD_KEYS } from './gameweeks';
 import type { FieldKey, JoinedPlayer } from './types';
 
 describe('heatCeiling', () => {
@@ -49,7 +50,12 @@ describe('FIELD_GROUPS', () => {
   it('puts every field in exactly one group', () => {
     const grouped = FIELDS_IN_PICKER_ORDER.map((f) => f.key);
     expect(new Set(grouped).size).toBe(grouped.length);
-    expect([...grouped].sort()).toEqual(Object.keys(FIELD_DEFS).sort());
+    const gridOnly: readonly string[] = GAMEWEEK_FIELD_KEYS;
+    expect([...grouped].sort()).toEqual(
+      Object.keys(FIELD_DEFS)
+        .filter((key) => !gridOnly.includes(key))
+        .sort(),
+    );
   });
 
   it('has no empty groups', () => {

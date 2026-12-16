@@ -41,6 +41,12 @@ import {
 import { Text } from './Text';
 import { FIELD_DEFS, heatCeiling } from '../players/fields';
 import { FixtureStrip } from './FixtureStrip';
+import { GameweekCell } from './GameweekCell';
+import {
+  GAMEWEEK_FIELD_KEYS,
+  gameweekFieldIndex,
+  isGameweekField,
+} from '../players/gameweeks';
 import { PullToRefresh } from './PullToRefresh';
 import type { FieldKey, JoinedPlayer, SortState } from '../players/types';
 import {
@@ -61,14 +67,13 @@ const CELL_WIDTH = 72;
 /** The fixture strip's three chips need room for a three-letter
  *  opponent code each. */
 const FIXTURE_STRIP_WIDTH = 116;
-/** Columns wider than `CELL_WIDTH`. */
+/** Five gameweek columns, the name and a total fit a phone's width. */
+const GAMEWEEK_CELL_WIDTH = 38;
+/** Columns whose width isn't `CELL_WIDTH`. */
 const COLUMN_WIDTHS: Partial<Record<FieldKey, number>> = {
   fixtures: FIXTURE_STRIP_WIDTH,
+  ...Object.fromEntries(GAMEWEEK_FIELD_KEYS.map((key) => [key, GAMEWEEK_CELL_WIDTH])),
 };
-
-function columnWidth(key: FieldKey): number {
-  return COLUMN_WIDTHS[key] ?? CELL_WIDTH;
-}
 /** Pinned name column width. Fits the longest realistic web_name
  *  (e.g. `Bruno Fernandes`) plus the team · pos sub-line on a second
  *  line, plus C/V badge inline. */
@@ -89,6 +94,13 @@ type Props<T extends JoinedPlayer> = {
   columns: FieldKey[];
   sort: SortState;
   onTapHeader: (key: FieldKey) => void;
+  /** Header text in place of a column's short label, e.g. the actual
+   *  gameweek over a gameweek grid column. */
+  headerLabels?: Partial<Record<FieldKey, string>>;
+  /** Column widths in place of the defaults. */
+  columnWidths?: Partial<Record<FieldKey, number>>;
+  /** Pinned name column width in place of `NAME_WIDTH`. */
+  nameWidth?: number;
   /** Small second header line for columns whose meaning depends on the
    *  data, e.g. the gameweek xP projects. A second line rather than a
    *  longer label, which wouldn't fit the cell width. */
@@ -115,6 +127,9 @@ export function PlayerListTable<T extends JoinedPlayer>({
   columns,
   sort,
   onTapHeader,
+  headerLabels,
+  columnWidths,
+  nameWidth = NAME_WIDTH,
   headerSublabels,
   gameweeksPlayed,
   getId,
@@ -167,6 +182,10 @@ export function PlayerListTable<T extends JoinedPlayer>({
     // the measurement actually changed to avoid a render loop.
     setRightAreaWidth((prev) => (prev === w ? prev : w));
   }, []);
+  const columnWidth = useCallback(
+    (key: FieldKey) => columnWidths?.[key] ?? COLUMN_WIDTHS[key] ?? CELL_WIDTH,
+    [columnWidths],
+  );
   const cellsTotalWidth = columns.reduce((total, c) => total + columnWidth(c), 0);
   const cellsFitInViewport = rightAreaWidth > 0 && cellsTotalWidth < rightAreaWidth;
   /** On native, when cells fit with room to spare, stretch them to fill
@@ -188,7 +207,7 @@ export function PlayerListTable<T extends JoinedPlayer>({
         ? { flex: width / CELL_WIDTH, minWidth: width }
         : { width };
     },
-    [stretchCellsToFill],
+    [stretchCellsToFill, columnWidth],
   );
   const dataWidth = cellsFitInViewport ? rightAreaWidth : cellsTotalWidth;
 
@@ -211,6 +230,13 @@ export function PlayerListTable<T extends JoinedPlayer>({
       return (
         <View style={[styles.rightRow, { width: dataWidth }, rowStyle]}>
           {columns.map((c) => {
+            if (isGameweekField(c)) {
+              return (
+                <View key={c} style={[styles.gameweekCellSlot, cellLayout(c)]}>
+                  <GameweekCell cell={item.gameweeks[gameweekFieldIndex(c)]} />
+                </View>
+              );
+            }
             if (c === 'fixtures') {
               return (
                 <View key={c} style={[styles.fixtureCellSlot, cellLayout(c)]}>
@@ -268,7 +294,7 @@ export function PlayerListTable<T extends JoinedPlayer>({
   return (
     <View style={styles.container}>
       {/* LEFT: pinned name column (header + vertical FlatList). */}
-      <View style={styles.leftColumn}>
+      <View style={[styles.leftColumn, { width: nameWidth }]}>
         <View style={styles.leftHeaderCell}>
           <Text style={styles.headerCellText}>Player</Text>
         </View>
@@ -309,13 +335,18 @@ export function PlayerListTable<T extends JoinedPlayer>({
               {columns.map((c) => {
                 const def = FIELD_DEFS[c];
                 const active = sort.field === c;
-                const arrow = active ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : '';
+                const arrow = active ? (sort.dir === 'asc' ? '↑' : '↓') : '';
+                // A gameweek column is too narrow for its label and the
+                // sort arrow on one line, so the arrow takes the second.
+                const narrow = isGameweekField(c);
+                const sublabel = narrow ? arrow : headerSublabels?.[c];
                 return (
                   <Pressable
                     key={c}
                     onPress={() => onTapHeader(c)}
                     style={({ pressed }) => [
                       styles.headerCell,
+                      narrow && styles.gameweekHeaderCell,
                       cellLayout(c),
                       pressed && styles.pressed,
                     ]}
@@ -328,12 +359,18 @@ export function PlayerListTable<T extends JoinedPlayer>({
                       ]}
                       numberOfLines={1}
                     >
-                      {def.shortLabel}
-                      {arrow}
+                      {headerLabels?.[c] ?? def.shortLabel}
+                      {!narrow && arrow ? ` ${arrow}` : ''}
                     </Text>
-                    {headerSublabels?.[c] ? (
-                      <Text style={styles.headerCellSubtext} numberOfLines={1}>
-                        {headerSublabels[c]}
+                    {sublabel ? (
+                      <Text
+                        style={[
+                          styles.headerCellSubtext,
+                          narrow && active && styles.headerCellTextActive,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {sublabel}
                       </Text>
                     ) : null}
                   </Pressable>
@@ -369,7 +406,6 @@ const makeStyles = (c: Colors) =>
 
     // LEFT side
     leftColumn: {
-      width: NAME_WIDTH,
       borderRightWidth: StyleSheet.hairlineWidth,
       borderRightColor: c.border,
       backgroundColor: c.background,
@@ -433,6 +469,10 @@ const makeStyles = (c: Colors) =>
       textTransform: 'uppercase',
     },
     headerCellTextActive: { color: c.accentText },
+    gameweekHeaderCell: {
+      paddingHorizontal: spacing.hairline,
+      alignItems: 'center',
+    },
     headerCellSubtext: { fontSize: fontSize.xs, color: c.textMuted },
     dataCell: {
       ...fontRole.numeric,
@@ -445,6 +485,10 @@ const makeStyles = (c: Colors) =>
     heatCellSlot: {
       width: CELL_WIDTH,
       paddingHorizontal: spacing.xs,
+    },
+    gameweekCellSlot: {
+      width: GAMEWEEK_CELL_WIDTH,
+      paddingHorizontal: spacing.hairline,
     },
     fixtureCellSlot: {
       width: FIXTURE_STRIP_WIDTH,

@@ -12,7 +12,14 @@
  * entry shouldn't brick either screen.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { FieldKey, FilterState, SortState } from './types';
+import {
+  PLAYERS_LAYOUTS,
+  type FieldKey,
+  type FilterState,
+  type PlayersLayout,
+  type SortState,
+} from './types';
+import { DEFAULT_GRID_SORT } from './gameweeks';
 import { EMPTY_FILTER } from './types';
 import { DEFAULT_COLUMNS, DEFAULT_SORT, FIELD_DEFS, INTRODUCED_COLUMNS } from './fields';
 
@@ -20,6 +27,8 @@ const KEY_COLUMNS = 'mobile.columns.v1';
 const KEY_FILTERS = 'mobile.filters.v1';
 const KEY_SORT = 'mobile.sort.v1';
 const KEY_INTRODUCED_COLUMNS = 'mobile.columns.introduced.v1';
+const KEY_PLAYERS_LAYOUT = 'mobile.players.layout.v1';
+const KEY_GRID_SORT = 'mobile.players.gridSort.v1';
 
 function isFieldKey(value: unknown): value is FieldKey {
   return typeof value === 'string' && value in FIELD_DEFS;
@@ -100,19 +109,46 @@ export async function saveFilters(filters: FilterState): Promise<void> {
   await AsyncStorage.setItem(KEY_FILTERS, JSON.stringify(filters));
 }
 
-export async function loadSort(): Promise<SortState> {
+async function loadSortFrom(key: string, fallback: SortState): Promise<SortState> {
   try {
-    const raw = await AsyncStorage.getItem(KEY_SORT);
-    if (!raw) return DEFAULT_SORT;
+    const raw = await AsyncStorage.getItem(key);
+    if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SortState>;
-    if (!isFieldKey(parsed.field)) return DEFAULT_SORT;
-    if (parsed.dir !== 'asc' && parsed.dir !== 'desc') return DEFAULT_SORT;
+    if (!isFieldKey(parsed.field)) return fallback;
+    if (parsed.dir !== 'asc' && parsed.dir !== 'desc') return fallback;
     return { field: parsed.field, dir: parsed.dir };
   } catch {
-    return DEFAULT_SORT;
+    return fallback;
   }
+}
+
+export function loadSort(): Promise<SortState> {
+  return loadSortFrom(KEY_SORT, DEFAULT_SORT);
 }
 
 export async function saveSort(sort: SortState): Promise<void> {
   await AsyncStorage.setItem(KEY_SORT, JSON.stringify(sort));
+}
+
+/** The gameweek grid keeps its own sort: its columns aren't the table's,
+ *  and the table's sort is shared with My Team. */
+export function loadGridSort(): Promise<SortState> {
+  return loadSortFrom(KEY_GRID_SORT, DEFAULT_GRID_SORT);
+}
+
+export async function saveGridSort(sort: SortState): Promise<void> {
+  await AsyncStorage.setItem(KEY_GRID_SORT, JSON.stringify(sort));
+}
+
+export async function loadPlayersLayout(): Promise<PlayersLayout> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_PLAYERS_LAYOUT);
+    return PLAYERS_LAYOUTS.find((layout) => layout === raw) ?? PLAYERS_LAYOUTS[0];
+  } catch {
+    return PLAYERS_LAYOUTS[0];
+  }
+}
+
+export async function savePlayersLayout(layout: PlayersLayout): Promise<void> {
+  await AsyncStorage.setItem(KEY_PLAYERS_LAYOUT, layout);
 }

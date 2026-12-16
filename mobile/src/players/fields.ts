@@ -3,9 +3,10 @@
  * entry here — both screens pick it up automatically.
  */
 import type { PlayerStatKey } from '../api/playerStats';
-import { gameweekRangeLabel } from '../fixtures/upcoming';
+import { FIXTURE_STRIP_GAMEWEEKS, gameweekRangeLabel } from '../fixtures/upcoming';
 import { formatCompact } from '../format/rank';
 import { HEAT_CEILING } from '../theme/heat';
+import { GAMEWEEK_FIELD_KEYS, type GameweekFieldKey } from './gameweeks';
 import type { FieldKey, JoinedPlayer, SortDir } from './types';
 
 export type FieldDef = {
@@ -306,8 +307,27 @@ const STAT_FIELD_DEFS = Object.fromEntries(
   }),
 ) as Record<PlayerStatKey, FieldDef>;
 
+/** The gameweek grid's columns. They hold no picker or filter entry: the
+ *  grid lays them out itself, and its header names the actual gameweek. */
+const GAMEWEEK_FIELD_DEFS = Object.fromEntries(
+  GAMEWEEK_FIELD_KEYS.map((key, index) => {
+    const gameweeksAhead = index + 1;
+    const def: FieldDef = {
+      key,
+      label: `Expected points (upcoming GW ${gameweeksAhead})`,
+      shortLabel: `GW+${gameweeksAhead}`,
+      description: `Points our model expects the player to score in upcoming gameweek ${gameweeksAhead}.`,
+      defaultSortDir: 'desc',
+      accessor: (p) => p.gameweeks[index]?.xp ?? null,
+      format: fmtNumber,
+    };
+    return [key, def];
+  }),
+) as Record<GameweekFieldKey, FieldDef>;
+
 export const FIELD_DEFS: Record<FieldKey, FieldDef> = {
   ...STAT_FIELD_DEFS,
+  ...GAMEWEEK_FIELD_DEFS,
   xp: {
     key: 'xp',
     label: 'Expected points (next GW)',
@@ -523,10 +543,10 @@ export type FieldGroup = {
   fields: readonly FieldDef[];
 };
 
-/** Every field, in the tabs the column picker and filter dialog show
- *  them under. Projections lead as the headline signal; defcon leads
- *  Defence as the 25/26 scoring lever. Each field sits in exactly one
- *  group (a test checks). */
+/** Every field but the gameweek grid's, in the tabs the column picker
+ *  and filter dialog show them under. Projections lead as the headline
+ *  signal; defcon leads Defence as the 25/26 scoring lever. Each field
+ *  sits in exactly one group (a test checks). */
 export const FIELD_GROUPS: readonly FieldGroup[] = [
   {
     key: 'projections',
@@ -644,7 +664,9 @@ export function columnHeaderSublabels(
 ): Partial<Record<FieldKey, string>> {
   const sublabels: Partial<Record<FieldKey, string>> = {};
   if (xpGameweek != null) sublabels.xp = `GW${xpGameweek}`;
-  const fixturesLabel = gameweekRangeLabel(fixtureGameweeks ?? []);
+  const fixturesLabel = gameweekRangeLabel(
+    (fixtureGameweeks ?? []).slice(0, FIXTURE_STRIP_GAMEWEEKS),
+  );
   if (fixturesLabel != null) sublabels.fixtures = fixturesLabel;
   return sublabels;
 }
