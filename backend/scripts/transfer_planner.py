@@ -166,6 +166,9 @@ def plan_transfers(
         for o in pool:
             before = (1 if o.player_id in squad else 0) if t == 0 else in_squad[o.player_id, t - 1]
             problem += in_squad[o.player_id, t] == before + bought[o.player_id, t] - sold[o.player_id, t]
+            # Buying and selling the same player in one week changes nothing
+            # but would be reported as a move (#283).
+            problem += bought[o.player_id, t] + sold[o.player_id, t] <= 1
             problem += starts[o.player_id, t] <= in_squad[o.player_id, t]
             problem += captain[o.player_id, t] <= starts[o.player_id, t]
             if count_now[o.club] > rules.max_players_per_team:
