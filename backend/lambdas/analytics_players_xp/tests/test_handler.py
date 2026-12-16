@@ -121,6 +121,7 @@ def test_happy_path_returns_all_rows_slimmed(mock_table):
         "player_id": 308, "web_name": "Haaland",
         "team_id": 13, "position_id": 4,
         "xp": 18.4, "xp_h3": 55.2, "xp_h5": 92.0,
+        "xp_by_gw": [18.4, 18.4, 18.4, 18.4, 18.4],
     }
 
 
@@ -235,6 +236,7 @@ def test_horizon_null_when_writer_didnt_store_horizon_data(mock_table):
     assert p["xp"] == 4.0
     assert p["xp_h3"] is None
     assert p["xp_h5"] is None
+    assert p["xp_by_gw"] is None
 
 
 def test_pagination_aggregates_across_pages(mock_table):
@@ -300,6 +302,7 @@ def test_locked_gameweek_dropped_after_its_deadline(mock_table, pinned_clock):
     assert player["xp_h3"] == pytest.approx(2.0 + 3.0 + 4.0)
     # Only four stored GWs remain open until the analyzer re-runs.
     assert player["xp_h5"] == pytest.approx(2.0 + 3.0 + 4.0 + 5.0)
+    assert player["xp_by_gw"] == [2.0, 3.0, 4.0, 5.0]
 
 
 def test_rows_served_as_stored_before_the_deadline(mock_table):
@@ -323,3 +326,37 @@ def test_rows_served_as_stored_when_bootstrap_missing(mock_table, pinned_clock):
     assert body["gameweek"] == 33
     assert body["horizon_gw_ids"] == [33, 34, 35, 36, 37]
     assert body["players"][0]["xp"] == 1.0
+
+
+# ---------------------------------------------------------------------------
+# Per-gameweek breakdown (#291)
+# ---------------------------------------------------------------------------
+
+
+def test_xp_by_gw_aligned_with_horizon_gw_ids(mock_table):
+    mock_table.query.return_value = {"Items": [_row_with_distinct_gw_values()]}
+
+    body = _body(lambda_handler({}, None))
+
+    assert body["horizon_gw_ids"] == [33, 34, 35, 36, 37]
+    assert body["players"][0]["xp_by_gw"] == [1.0, 2.0, 3.0, 4.0, 5.0]
+
+
+def test_xp_by_gw_null_for_a_blank_gameweek(mock_table):
+    row = _row_with_distinct_gw_values()
+    del row["horizon_xp_by_gw"]["35"]
+    mock_table.query.return_value = {"Items": [row]}
+
+    body = _body(lambda_handler({}, None))
+
+    assert body["players"][0]["xp_by_gw"] == [1.0, 2.0, None, 4.0, 5.0]
+
+
+def test_xp_by_gw_rounded_to_two_decimals(mock_table):
+    row = _row_with_distinct_gw_values()
+    row["horizon_xp_by_gw"]["33"] = Decimal("4.56789")
+    mock_table.query.return_value = {"Items": [row]}
+
+    body = _body(lambda_handler({}, None))
+
+    assert body["players"][0]["xp_by_gw"][0] == 4.57

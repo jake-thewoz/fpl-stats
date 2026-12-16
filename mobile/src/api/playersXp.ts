@@ -14,6 +14,11 @@ export type PlayerXp = {
   /** Sum of next 5 GWs of expected points. End-of-season-clamped to
    *  the GWs actually remaining. Null in the same cases as xp_h3. */
   xp_h5: number | null;
+  /** Expected points per gameweek, aligned with the response's
+   *  `horizon_gw_ids` (first 5). An entry is null for a blank gameweek;
+   *  a double gameweek's entry covers both games. Null in the same cases
+   *  as xp_h3, and missing from responses served before #291 deployed. */
+  xp_by_gw?: (number | null)[] | null;
 };
 
 export type PlayersXpResponse = {
