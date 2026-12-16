@@ -77,6 +77,12 @@ class PositionPriors:
     historical_p60: float
 
 
+# Chosen on the archive replays (#142): shorter half-lives predict the
+# next gameweek better, but below ~3 the transfer strategies chase single
+# benchings and score fewer points.
+DEFAULT_PLAY_RATE_HALF_LIFE_GWS = 3.0
+
+
 @dataclass(frozen=True)
 class FeatureWindow:
     """Config for the smoothing window.
@@ -86,6 +92,10 @@ class FeatureWindow:
     """
 
     prior_strength_matches: int = 4
+    # None: the season-long play rate (``season_play_rate``). A number:
+    # ``recent_play_rate`` with this half-life in gameweeks (math.inf
+    # weights every fixture equally).
+    play_rate_half_life_gws: float | None = DEFAULT_PLAY_RATE_HALF_LIFE_GWS
 
 
 _PRIORS_FILE = Path(__file__).parent / "xp_v2_priors.json"
@@ -223,6 +233,61 @@ def season_play_rate(*, season_minutes: int, gws_completed: int) -> float:
         return 1.0
     raw = season_minutes / (90.0 * gws_completed)
     return max(0.0, min(1.0, raw))
+
+
+FULL_MATCH_MINUTES = 90
+
+
+def recent_play_rate(
+    *,
+    history: Iterable[PlayerHistoryRow],
+    as_of_gw: int,
+    half_life_gws: float,
+) -> float | None:
+    """Share of the available 90 minutes the player played in his club's
+    fixtures before ``as_of_gw``, recent fixtures weighted more: a
+    fixture ``half_life_gws`` gameweeks older counts half as much.
+
+    Unlike ``season_play_rate`` it counts only fixtures the player has a
+    row for, so gameweeks before he joined the league are not counted as
+    absences. None when he has no such fixture yet."""
+    weighted_minutes = 0.0
+    total_weight = 0.0
+    last_completed_gw = as_of_gw - 1
+    for row in history:
+        if row.round >= as_of_gw:
+            continue
+        weight = 0.5 ** ((last_completed_gw - row.round) / half_life_gws)
+        weighted_minutes += weight * min(row.minutes, FULL_MATCH_MINUTES)
+        total_weight += weight
+    if total_weight == 0:
+        return None
+    # Clamped: floating-point sums can land a hair above 1 for a full starter.
+    return min(1.0, weighted_minutes / (FULL_MATCH_MINUTES * total_weight))
+
+
+def play_rate_at_gw(
+    *,
+    history: Iterable[PlayerHistoryRow],
+    season_minutes: int,
+    as_of_gw: int,
+    gws_completed: int,
+    window: FeatureWindow,
+) -> float:
+    """The chance-of-playing multiplier the window asks for: the
+    season-long rate, or the recency-weighted one, falling back to the
+    season-long rate when the player has no fixtures yet.
+
+    The recency-weighted rate has no early-season guard: from the first
+    completed gameweek it beats treating everyone as a starter (GW2–8
+    ranking ρ 0.37 → 0.70 on the archive seasons)."""
+    season_rate = season_play_rate(season_minutes=season_minutes, gws_completed=gws_completed)
+    if window.play_rate_half_life_gws is None:
+        return season_rate
+    recent = recent_play_rate(
+        history=history, as_of_gw=as_of_gw, half_life_gws=window.play_rate_half_life_gws,
+    )
+    return season_rate if recent is None else recent
 
 
 def compute_rates_at_gw(

@@ -7,8 +7,8 @@ the fixture list, which is public in advance. The feature functions
 already ignore rows with ``round >= as_of_gw``; this module keeps
 everything else (minutes, club) to earlier rounds too.
 
-Chance of playing is the player's season play rate before ``as_of_gw``
-(``season_play_rate``). The archive has no historical injury or
+Chance of playing is the player's play rate before ``as_of_gw``
+(``play_rate_at_gw``: recency-weighted by default, see the window). The archive has no historical injury or
 suspension flags, so that is the whole availability signal here: a
 player injured last week looks as available as his minutes say.
 
@@ -38,7 +38,7 @@ from xp_v2_features import (
     compute_rates_at_gw,
     compute_team_xgc_at_gw,
     merge_team_xgc,
-    season_play_rate,
+    play_rate_at_gw,
 )
 
 NEUTRAL_OPPONENT_STRENGTH = 0.5
@@ -167,9 +167,12 @@ def predict_horizon(
             ),
             team_xgc_by_team[team_id],
         )
-        minutes_prob = season_play_rate(
+        minutes_prob = play_rate_at_gw(
+            history=player_rows,
             season_minutes=sum(row.minutes for row in player_rows if row.round < as_of_gw),
+            as_of_gw=as_of_gw,
             gws_completed=as_of_gw - 1,
+            window=window,
         )
         fixtures_by_gw = {
             gameweek: [
