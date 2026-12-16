@@ -2,7 +2,7 @@
 
 Returns every per-player xP row from the player-xp analyzer's DDB
 output. Slimmed to ``{player_id, web_name, team_id, position_id, xp,
-xp_h3, xp_h5}`` per row to keep the payload small (~700 players ×
+xp_h3, xp_h5, xp_by_gw}`` per row to keep the payload small (~700 players ×
 ~110 bytes ≈ 77KB); the debug ``components`` block is dropped here.
 Sorting and filtering happen client-side, which keeps the same response
 useful for both the captain-pick view (sort xp desc, take top N) and
@@ -14,7 +14,10 @@ Horizon fields
 are the sums over the next 3 / 5 GWs respectively. The writer
 pre-computes per-GW values into ``horizon_xp_by_gw`` (mapping ordered
 by ``horizon_gw_ids``); we sum the first N entries here to produce
-each horizon. End-of-season clamp: if fewer than N GWs remain, the sum
+each horizon. ``xp_by_gw`` keeps the per-GW breakdown for the
+Players tab's gameweek grid (#291): one value per entry of the
+response's ``horizon_gw_ids``, up to ``HORIZON_5``, null for a GW the
+writer stored nothing for (a blank GW). End-of-season clamp: if fewer than N GWs remain, the sum
 covers what's available — the response's ``horizon_gw_ids`` list shows
 exactly which GWs each horizon would have summed.
 
@@ -61,6 +64,9 @@ log.setLevel(logging.INFO)
 HORIZON_3 = 3
 HORIZON_5 = 5
 SINGLE_GAMEWEEK = 1
+# Per-GW values only feed a 1-decimal display; two decimals keep the
+# ~700 × 5 extra numbers from bloating the payload.
+PER_GAMEWEEK_QUANTUM = Decimal("0.01")
 
 BOOTSTRAP_KEY = {"pk": "fpl#bootstrap", "sk": "latest"}
 
@@ -106,6 +112,25 @@ def _sum_horizon(
     return total if contributed > 0 else None
 
 
+def _xp_by_gameweek(
+    item: dict[str, Any], gw_ids: list[int],
+) -> list[Decimal | None] | None:
+    """Per-GW xP for the first ``HORIZON_5`` of ``gw_ids``, aligned with
+    them. ``None`` for the whole row when the writer stored no horizon
+    data, matching ``_sum_horizon``."""
+    horizon_map = item.get("horizon_xp_by_gw")
+    if not gw_ids or not horizon_map:
+        return None
+    values: list[Decimal | None] = []
+    for gw in gw_ids[:HORIZON_5]:
+        value = horizon_map.get(str(gw))
+        values.append(
+            None if value is None
+            else Decimal(str(value)).quantize(PER_GAMEWEEK_QUANTUM)
+        )
+    return values
+
+
 def _open_horizon(item: dict[str, Any], open_ids: set[int] | None) -> list[int]:
     """The row's stored horizon minus GWs whose deadline has passed.
     ``open_ids`` of ``None`` (bootstrap unavailable) keeps it as stored."""
@@ -137,6 +162,7 @@ def _slim_row(item: dict[str, Any], open_ids: set[int] | None) -> dict[str, Any]
         ),
         "xp_h3": _sum_horizon(item, gw_ids, HORIZON_3),
         "xp_h5": _sum_horizon(item, gw_ids, HORIZON_5),
+        "xp_by_gw": _xp_by_gameweek(item, gw_ids),
     }
 
 
