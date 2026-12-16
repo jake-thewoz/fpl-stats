@@ -9,6 +9,7 @@ Start with the [project README](../README.md) for the overview and quick start.
 | [Operations runbook](operations.md) | Copy-pasteable commands for deploying, smoke tests, running jobs by hand, alarms, inspecting data; the season rollover checklist; dev gotchas; free-tier notes. |
 | [Odds vs FPL difficulty](odds-vs-fpl-difficulty.md) | Spike #244: bookmaker odds as a fixture-strength signal, results and verdict. |
 | [Team news spike](spike-team-news.md) | Spike #245: when FPL injury flags change, what they are worth, and why xP should re-run before Friday deadlines. |
+| [Captain upside spike](spike-captain-upside.md) | Spike #281: captaining by chance of a haul loses to captaining by xP over four seasons. |
 | [Performance](performance.md) | The 128 MB bottleneck write-up, how to diagnose Lambda latency, and the open CloudFront / precompute options. |
 | [AWS learning notes](aws-learning-notes.md) | Solutions Architect notes per service, drawn from this stack, plus eight exam drills. |
 | [Project history](history.md) | Timeline, key decisions and their reasons, incidents, and a milestone snapshot. |

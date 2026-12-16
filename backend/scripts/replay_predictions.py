@@ -31,7 +31,7 @@ from flag_history import FlagState
 from schemas import Fixture, PlayerHistoryRow
 from season_data import SeasonData
 from xp_compute import minutes_probability_from_flag
-from xp_v2 import FixtureContext, V2Coefficients, xp_for_horizon
+from xp_v2 import FixtureContext, V2Coefficients, XpV2Components, xp_for_horizon
 from xp_v2_features import (
     FeatureWindow,
     PositionPriors,
@@ -114,7 +114,26 @@ def predict_horizon(
     fixture_strength: FixtureStrength,
     flag_of: Callable[[int], FlagState] | None = None,
 ) -> dict[int, dict[int, float]]:
-    """player_id -> {gameweek -> predicted points}, for as_of_gw .. as_of_gw + horizon - 1.
+    """player_id -> {gameweek -> predicted points}; see ``predict_components``."""
+    return {
+        player_id: {gameweek: components.total for gameweek, components in by_gameweek.items()}
+        for player_id, by_gameweek in predict_components(
+            season, as_of_gw, horizon, coefs, priors, window, fixture_strength, flag_of,
+        ).items()
+    }
+
+
+def predict_components(
+    season: SeasonData,
+    as_of_gw: int,
+    horizon: int,
+    coefs: V2Coefficients,
+    priors: PositionPriors,
+    window: FeatureWindow,
+    fixture_strength: FixtureStrength,
+    flag_of: Callable[[int], FlagState] | None = None,
+) -> dict[int, dict[int, XpV2Components]]:
+    """player_id -> {gameweek -> xP components}, for as_of_gw .. as_of_gw + horizon - 1.
 
     ``flag_of`` gives each player's injury flag before ``as_of_gw``'s
     deadline. With it, the first week's chance of playing follows
@@ -144,7 +163,7 @@ def predict_horizon(
     }
     league_mean_xgc = (sum(team_xgc_by_team.values()) / len(team_xgc_by_team)
                        if team_xgc_by_team else None)
-    predictions: dict[int, dict[int, float]] = {}
+    predictions: dict[int, dict[int, XpV2Components]] = {}
     for player_id, player_rows in rows_by_player.items():
         position = season.position_by_player.get(player_id)
         if position is None or min(row.round for row in player_rows) > as_of_gw:
@@ -192,9 +211,7 @@ def predict_horizon(
             position=position, rates=rates, fixtures_by_gw=fixtures_by_gw,
             base_minutes_prob=base_minutes_prob, recovered_minutes_prob=minutes_prob, coefs=coefs,
         )
-        predictions[player_id] = {
-            gameweek: components.total for gameweek, components in components_by_gw.items()
-        }
+        predictions[player_id] = components_by_gw
     return predictions
 
 
