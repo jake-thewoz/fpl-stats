@@ -353,8 +353,7 @@ def test_historical_p60_no_appearances_returns_prior() -> None:
 
 def test_team_xgc_dedupes_by_fixture() -> None:
     """3 players' rows for the SAME match → one xGC contribution to the
-    team-side smoothed rate, not three. FPL ships the same xGC value
-    on every team-member's row for one fixture."""
+    team-side smoothed rate, not three."""
     rows = [
         _row(round_=1, fixture=100, xgc="1.5"),
         _row(round_=1, fixture=100, xgc="1.5"),  # same match, second player
@@ -366,6 +365,39 @@ def test_team_xgc_dedupes_by_fixture() -> None:
     )
     # No shrinkage, single match: equals the per-match xGC.
     assert xgc == pytest.approx(1.5, rel=1e-6)
+
+
+def test_team_xgc_uses_full_match_value_not_first_row() -> None:
+    """FPL's per-row xGC covers only that player's minutes. Unused squad
+    players (0 min, xGC 0.00) and substitutes (a slice) must not stand
+    in for the match, whatever order the rows arrive in."""
+    rows = [
+        _row(round_=1, fixture=100, minutes=0, xgc="0.00"),   # unused sub
+        _row(round_=1, fixture=100, minutes=15, xgc="0.31"),  # late sub
+        _row(round_=1, fixture=100, minutes=90, xgc="2.25"),  # full match
+        _row(round_=2, fixture=200, minutes=0, xgc="0.00"),
+        _row(round_=2, fixture=200, minutes=90, xgc="0.75"),
+    ]
+    for ordering in (rows, list(reversed(rows))):
+        xgc = compute_team_xgc_at_gw(
+            team_history_rows=ordering, as_of_gw=10,
+            priors=_TEST_PRIORS, window=_NO_SHRINKAGE_WINDOW,
+        )
+        assert xgc == pytest.approx((2.25 + 0.75) / 2, rel=1e-6)
+
+
+def test_team_xgc_ignores_fixture_nobody_played() -> None:
+    """A fixture seen only through 0-minute rows (e.g. only bench players
+    in the cache) adds no match, rather than a fake 0.00 xGC."""
+    rows = [
+        _row(round_=1, fixture=100, minutes=90, xgc="1.2"),
+        _row(round_=2, fixture=200, minutes=0, xgc="0.00"),
+    ]
+    xgc = compute_team_xgc_at_gw(
+        team_history_rows=rows, as_of_gw=10,
+        priors=_TEST_PRIORS, window=_NO_SHRINKAGE_WINDOW,
+    )
+    assert xgc == pytest.approx(1.2, rel=1e-6)
 
 
 def test_team_xgc_smoothed_with_default_strength() -> None:

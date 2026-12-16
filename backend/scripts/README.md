@@ -39,6 +39,12 @@ python3 fit_xp_v2.py --table-name "$TABLE"
 ```
 
 `--force` writes the coefficients even when the gate fails.
+`--only cs:1,cs:2,concede` refits just those weights (a component, or
+`component:position` with 1=GK 2=DEF 3=MID 4=FWD) and keeps the rest.
+`--current-season-from-archive 2026-27` replaces `--table-name`: it reads
+the current season from the public archive, so the fit runs without AWS
+(e.g. from a cloud sandbox). The archive lags the live game by a few
+weeks; prefer the table when you can reach it.
 `--holdout-rounds` (default 3) and `--min-train-round` (default 5) adjust
 the split described below.
 

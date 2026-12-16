@@ -91,7 +91,7 @@ log.setLevel(logging.INFO)
 # so consumers can correlate predictions with the model that produced
 # them. After Phase 3 fits a new coefficient set, that PR should bump
 # this string (e.g. "v2.0-fit-2026-04-28").
-MODEL_VERSION = "v2.0"
+MODEL_VERSION = "v2.1-team-xgc-fix"
 PLAYER_XP_PK = "analytics#player_xp_v2"
 
 # Number of upcoming GWs to pre-compute horizon predictions for. Mirrors

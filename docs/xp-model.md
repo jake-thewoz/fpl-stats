@@ -218,14 +218,16 @@ freshly.
 | File | Role |
 |---|---|
 | `lambdas/ingest_player_history/handler.py` | Weekly Sun 02:00 UTC. Pulls `/element-summary/{id}/` for ~700 players, writes `pk=fpl#player_history#{id}` rows. |
-| `layers/fpl_schemas/python/xp_v2_features.py` | `compute_rates_at_gw` — turns history rows into smoothed per-90 rates with strict point-in-time (no leakage). `compute_team_xgc_at_gw` — team-side xGC, deduped by fixture. |
+| `layers/fpl_schemas/python/xp_v2_features.py` | `compute_rates_at_gw` — turns history rows into smoothed per-90 rates with strict point-in-time (no leakage). `compute_team_xgc_at_gw` — team-side xGC: per fixture, the largest xGC on any row with minutes > 0 (see below). |
 | `layers/fpl_schemas/python/xp_v2_priors.json` | Position-level prior rates (e.g. mid xG/90 = 0.15) used for Bayesian shrinkage. |
 
-The two load-bearing invariants in the feature pipeline:
+The load-bearing invariants in the feature pipeline:
 
 1. **No future leakage.** `compute_rates_at_gw(history, position, as_of_gw=t)` filters rows to `round < t` strictly. Defensive `assert max(filtered.round) < t` catches any future bug that weakens the filter — silent leakage poisons backtests without symptoms.
 
-2. **Bayesian shrinkage.** A rookie's one freak 5 xG match becomes `npxg_p90 ≈ 1.12`, not 5.0. With `prior_strength_matches = 4`, a player with 2 matches is heavily pulled toward the position prior; after ~10 matches their own data dominates. Empty-history collapses to the pure prior (handles pre-season + brand-new transfers).
+2. **Team xGC is the full-match value.** FPL's per-row `expected_goals_conceded` covers only that player's minutes: an unused sub reads 0.00, a late sub a slice. `compute_team_xgc_at_gw` takes the largest value among rows that played, i.e. what a 90-minute player (nearly always the keeper) saw. Until December 2026 it took whichever row it met first, which depended on DynamoDB scan order and was a 0-minute row about half the time: every team's xGC came out at roughly half its true ~1.4, ranging 0.37–1.76 for the same team depending on order. Clean sheets were overrated, and defences were ranked almost at random (keeper rank correlation on GW8–10 was 0.03). The fitted `cs_w` (~0.47) and `concede_w` (~1.4) had absorbed the average error; both were refit for GK/DEF after the fix (`fit_reports/2026-12-16.md`).
+
+3. **Bayesian shrinkage.** A rookie's one freak 5 xG match becomes `npxg_p90 ≈ 1.12`, not 5.0. With `prior_strength_matches = 4`, a player with 2 matches is heavily pulled toward the position prior; after ~10 matches their own data dominates. Empty-history collapses to the pure prior (handles pre-season + brand-new transfers).
 
 ### 2. Coefficients — fitted manually ~4× per season
 
