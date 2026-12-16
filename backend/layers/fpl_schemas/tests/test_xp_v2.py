@@ -503,11 +503,9 @@ def test_default_coefficients_synthetic_set_snapshot() -> None:
     rebalanced (Gabriel −1.20). The fit's full report is committed at
     backend/scripts/fit_reports/2026-04-28.md.
 
-    2026-12-16: team xGC now uses each match's full-match value instead of
-    whichever player row came first (often a 0-minute row reading 0.00),
-    so xGC roughly doubled to its true scale. GK/DEF ``cs_w`` and
-    ``concede_w`` were refit to match (``--only cs:1,cs:2,concede``,
-    report at fit_reports/2026-12-16.md): Gabriel +0.70, Pickford +0.76.
+    2026-12-16: a GK/DEF ``cs_w``/``concede_w`` refit (#277) was reverted:
+    it ranked players worse in every archive season (#278). Values are
+    back to the 2026-04-28 fit.
     """
     coefs = load_default_coefficients()
     fx = FixtureContext(home=True, opponent_strength=0.5, fpl_difficulty=3)
@@ -518,9 +516,9 @@ def test_default_coefficients_synthetic_set_snapshot() -> None:
         # Premium MID: balanced xG/xA, bonus, defcon-eligible.
         "bruno":    (MID, _baseline_rates(npxg_p90=0.4, xa_p90=0.3, bonus_p90=0.5, defcon_per_match_rate=0.4, yc_p90=0.1, historical_p60=0.95), 0.95, 0.9, 6.127),
         # Solid DEF: low attacking stats, tight defence, defcon-eligible.
-        "gabriel":  (DEF, _baseline_rates(npxg_p90=0.05, xa_p90=0.05, team_xgc_p90=0.9, bonus_p90=0.5, defcon_per_match_rate=0.5, historical_p60=0.95), 0.95, 0.9, 4.223),
+        "gabriel":  (DEF, _baseline_rates(npxg_p90=0.05, xa_p90=0.05, team_xgc_p90=0.9, bonus_p90=0.5, defcon_per_match_rate=0.5, historical_p60=0.95), 0.95, 0.9, 3.521),
         # Busy GK: high saves, mid-tier team xGC.
-        "pickford": (GKP, _baseline_rates(team_xgc_p90=1.5, saves_p90=4.0, bonus_p90=0.4, historical_p60=1.0), 0.95, 0.95, 3.122),
+        "pickford": (GKP, _baseline_rates(team_xgc_p90=1.5, saves_p90=4.0, bonus_p90=0.4, historical_p60=1.0), 0.95, 0.95, 2.367),
         # Flagged player: minutes_prob=0 → exactly 0 across the board.
         "flagged":  (MID, _baseline_rates(npxg_p90=1.0, xa_p90=0.5, bonus_p90=1.0), 0.0, 0.0, 0.0),
     }

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from fit import KEPT_TOO_FEW_EVENTS, FitPair, KeptWeight
-from fit_gate import SanityCheck, ShipGate, ValidationMetrics
+from fit_gate import ReplaySeasonComparison, SanityCheck, ShipGate, ValidationMetrics
 from report import render_fit_report
 from xp_v2 import DEF, FWD, GKP, MID, V2Coefficients, XpV2Components
 
@@ -61,6 +61,7 @@ def _render(**overrides) -> str:
         kept=[],
         metrics_before=EMPTY_METRICS,
         metrics_after=EMPTY_METRICS,
+        replay=[],
         checks=[SanityCheck("No weight flipped sign", True, "")],
         gate=ShipGate([]),
         fit_date=FIT_DATE,
@@ -112,3 +113,9 @@ def test_render_flags_failed_sanity_check() -> None:
     report = _render(checks=[SanityCheck("No weight flipped sign", False, "goals_w[3]: 1→-1")])
 
     assert "✗ No weight flipped sign — goals_w[3]: 1→-1" in report
+
+
+def test_render_lists_archive_replay_per_season() -> None:
+    report = _render(replay=[ReplaySeasonComparison(ARCHIVE_SEASON, 0.689, 0.686)])
+
+    assert f"| {ARCHIVE_SEASON} | 0.689 | 0.686 |" in report

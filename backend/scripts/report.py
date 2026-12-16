@@ -22,7 +22,7 @@ from collections import Counter
 from typing import Iterable
 
 from fit import POSITION_NAMES, FitPair, KeptWeight, coefficient_diffs
-from fit_gate import SanityCheck, ShipGate, ValidationMetrics
+from fit_gate import ReplaySeasonComparison, SanityCheck, ShipGate, ValidationMetrics
 from xp_v2 import DEF, FWD, GKP, MID, V2Coefficients
 
 _REPORT_POSITIONS = (GKP, DEF, MID, FWD)
@@ -38,6 +38,7 @@ def render_fit_report(
     kept: list[KeptWeight],
     metrics_before: ValidationMetrics,
     metrics_after: ValidationMetrics,
+    replay: list[ReplaySeasonComparison],
     checks: list[SanityCheck],
     gate: ShipGate,
     fit_date: str,
@@ -118,6 +119,23 @@ def render_fit_report(
         f"{_fmt(metrics_after.mae_overall)} | {_fmt(metrics_before.spearman_overall)} | "
         f"{_fmt(metrics_after.spearman_overall)} |"
     )
+    lines.append("")
+
+    lines.append("## Archive replay")
+    lines.append("")
+    lines.append(
+        "Every player predicted for each gameweek from GW5, with FPL difficulty, "
+        "ranked against actual points (Spearman ρ; higher is better). This is in-sample: "
+        "the fit trained on these seasons."
+    )
+    lines.append("")
+    lines.append("| season | ρ before | ρ after |")
+    lines.append("|---|---|---|")
+    for comparison in replay:
+        lines.append(
+            f"| {comparison.season} | {_fmt(comparison.spearman_before)} | "
+            f"{_fmt(comparison.spearman_after)} |"
+        )
     lines.append("")
 
     lines.append("## Sanity checks")

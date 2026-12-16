@@ -68,9 +68,22 @@ per-position-correct component contributions on average.
   goalkeeper assist once pushed `assists_w[GK]` to 10.4). The report
   lists each kept bucket and why.
 
-**Ship gate** (`fit_gate.py`), judged on validation, old vs new weights:
-overall MAE lower, no position's MAE more than 1% worse, overall
-Spearman ρ down by no more than 0.005, and the sanity checks pass.
+**Ship gate** (`fit_gate.py`), old vs new weights:
+- on validation: overall MAE lower, no position's MAE more than 1% worse,
+  overall Spearman ρ down by no more than 0.005;
+- on a replay of every archive season (every player predicted for each
+  gameweek from GW5 with FPL difficulty, as the app does): Spearman ρ
+  lower in no more than half of the seasons;
+- and the sanity checks pass.
+
+Validation pairs only hold players who played, with their real minutes,
+so they can't see how the weights behave once the chance of playing is a
+guess. The replay catches that. In December 2026 a GK/DEF refit passed
+validation but ranked players worse in all four archive seasons, and was
+reverted (#278). The replay is in-sample (the fit trained on those
+seasons), so it catches a mismatch between the fit and the app, not
+overfitting. It is judged by ρ, not MAE, because most players score 0 in
+a given week and MAE rewards predicting low across the board.
 
 **Early season:** the archive makes training data plentiful from day one,
 but validation is the current season's last 3 rounds, so a fit before
