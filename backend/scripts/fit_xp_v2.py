@@ -24,6 +24,14 @@ Usage
     cd backend/scripts
     python3 fit_xp_v2.py --table-name <fpl-stats-cache-table>
 
+Without AWS access (e.g. a cloud sandbox), ``--current-season-from-archive``
+reads the current season from the public archive instead of DynamoDB. The
+archive lags the live game by a few weeks, so treat it as a preview of
+the real fit.
+
+``--only cs:1,cs:2,concede`` refits just the named weights (a component,
+or ``component:position``) and keeps every other weight as it was.
+
 The table name is from the CFN output ``CacheTableName``:
 
     aws cloudformation describe-stacks --stack-name FplStatsStack \\
@@ -38,6 +46,7 @@ import argparse
 import json
 import logging
 import sys
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -51,6 +60,7 @@ sys.path.insert(0, str(_THIS_DIR))
 
 from data import build_pairs  # noqa: E402
 from fit import (  # noqa: E402
+    FIT_COMPONENTS,
     capped_holdout_rounds,
     fit_per_component_weights,
     multi_season_split,
@@ -121,10 +131,52 @@ def write_coefficients_json(coefs: V2Coefficients, path: Path) -> None:
         f.write("\n")
 
 
+def parse_only(spec: str) -> set[tuple[str, int | None]]:
+    """``"cs:1,cs:2,concede"`` -> ``{("cs", 1), ("cs", 2), ("concede", None)}``.
+
+    ``None`` as the position means every position of that component."""
+    selected: set[tuple[str, int | None]] = set()
+    for item in spec.split(","):
+        component, _, position = item.strip().partition(":")
+        if component not in FIT_COMPONENTS:
+            raise ValueError(
+                f"Unknown component {component!r}; expected one of {', '.join(FIT_COMPONENTS)}"
+            )
+        selected.add((component, int(position) if position else None))
+    return selected
+
+
+def restrict_fit(
+    before: V2Coefficients,
+    after: V2Coefficients,
+    only: set[tuple[str, int | None]],
+) -> V2Coefficients:
+    """``after``'s weights for the selected (component, position) buckets,
+    ``before``'s for every other one."""
+    changes = {}
+    for component in FIT_COMPONENTS:
+        field = f"{component}_w"
+        old, new = getattr(before, field), getattr(after, field)
+        changes[field] = {
+            position: new[position]
+            if (component, None) in only or (component, position) in only
+            else weight
+            for position, weight in old.items()
+        }
+    return replace(before, **changes)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--table-name", required=True,
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--table-name",
                         help="DynamoDB cache table name (CacheTableName CFN output).")
+    source.add_argument("--current-season-from-archive", metavar="SEASON",
+                        help="Read the current season (e.g. 2026-27) from the public "
+                             "archive instead of DynamoDB. Needs no AWS access.")
+    parser.add_argument("--only", type=parse_only,
+                        help="Refit only these weights, comma-separated: a component "
+                             "(cs) or component:position (cs:2; 1=GK 2=DEF 3=MID 4=FWD).")
     parser.add_argument("--holdout-rounds", type=int, default=_DEFAULT_HOLDOUT_ROUNDS,
                         help="Last N rounds of the current season reserved for "
                              f"validation (default {_DEFAULT_HOLDOUT_ROUNDS}).")
@@ -143,10 +195,14 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
-    table = boto3.resource("dynamodb", region_name=args.region).Table(args.table_name)
-
-    log.info("Loading the current season from %s", args.table_name)
-    current_season = load_current_season(table)
+    if args.current_season_from_archive:
+        log.info("Loading the current season %s from the public archive",
+                 args.current_season_from_archive)
+        current_season = load_archive_season(args.current_season_from_archive)
+    else:
+        table = boto3.resource("dynamodb", region_name=args.region).Table(args.table_name)
+        log.info("Loading the current season from %s", args.table_name)
+        current_season = load_current_season(table)
     if not current_season.rows:
         log.error("No fpl#player_history#* rows found in the cache. Has "
                   "ingest_player_history run yet?")
@@ -190,6 +246,8 @@ def main(argv: list[str] | None = None) -> int:
     log.info("Fitting per-component weights via mean-matching on training set")
     weight_fit = fit_per_component_weights(pairs=train, coefs=coefs_before)
     coefs_after = weight_fit.coefs
+    if args.only:
+        coefs_after = restrict_fit(coefs_before, coefs_after, args.only)
 
     # Validation is the current season only, so only it needs rebuilding
     # under the fitted weights.
@@ -215,6 +273,16 @@ def main(argv: list[str] | None = None) -> int:
         gate=gate,
         fit_date=fit_date,
     )
+    if (args.only or args.current_season_from_archive) and not report.endswith("\n"):
+        report += "\n"
+    if args.only:
+        report += ("- Run with `--only`: refit only "
+                   + ", ".join(f"`{c}_w`" + (f"[{pos}]" if pos else "")
+                               for c, pos in sorted(args.only, key=str))
+                   + "; every other weight kept as it was.\n")
+    if args.current_season_from_archive:
+        report += (f"- Current season {args.current_season_from_archive} read from the "
+                   "public archive, not DynamoDB: it lags the live game.\n")
     print(report)
 
     for failure in gate.failures:

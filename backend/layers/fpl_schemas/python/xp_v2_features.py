@@ -354,30 +354,35 @@ def compute_team_xgc_at_gw(
     """Team-side expected goals conceded per 90, smoothed.
 
     ``team_history_rows`` is the union of every team-member player's
-    history rows. FPL ships ``expected_goals_conceded`` as a per-match
-    team-side value, identical for every player on the team in that
-    match — so we dedupe by ``fixture`` id and take one xGC per match.
+    history rows. FPL's per-row ``expected_goals_conceded`` covers only
+    the minutes that player was on the pitch: a 90-minute player carries
+    the whole match's xGC, a substitute a slice of it, and an unused
+    squad player 0.00. So per fixture we take the largest xGC among rows
+    with minutes > 0, which is the full-match figure whenever anyone
+    played the whole game (the goalkeeper nearly always does).
+
+    Taking whichever row came first instead (the behaviour before this
+    fix) read a 0-minute row about half the time, roughly halving every
+    team's xGC and scrambling the order between teams, since the first
+    row depends on DynamoDB scan order.
 
     Empty history (a newly-promoted side at season start, or pre-season)
     → returns ``priors.team_xgc_p90`` (league mean).
     """
     filtered = _filter_rows_before(team_history_rows, as_of_gw)
 
-    seen_fixtures: set[int] = set()
-    sum_xgc = 0.0
-    n_matches = 0
+    xgc_by_fixture: dict[int, float] = {}
     for row in filtered:
-        if row.fixture in seen_fixtures:
+        if row.minutes <= 0:
             continue
-        seen_fixtures.add(row.fixture)
         xgc_value = _to_float(row.expected_goals_conceded)
-        sum_xgc += xgc_value
-        n_matches += 1
+        if xgc_value > xgc_by_fixture.get(row.fixture, -1.0):
+            xgc_by_fixture[row.fixture] = xgc_value
 
     prior_strength = window.prior_strength_matches
     return (
-        sum_xgc + prior_strength * priors.team_xgc_p90
-    ) / (n_matches + prior_strength)
+        sum(xgc_by_fixture.values()) + prior_strength * priors.team_xgc_p90
+    ) / (len(xgc_by_fixture) + prior_strength)
 
 
 def merge_team_xgc(rates: PerNinetyRates, team_xgc_p90: float) -> PerNinetyRates:

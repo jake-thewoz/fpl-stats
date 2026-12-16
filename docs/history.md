@@ -52,6 +52,10 @@ FPL renumbers player and fixture ids every August. The writers only overwrote by
 
 Fixed in #158: every writer prunes rows its run didn't produce (`ddb_prune`), the xP analyzer got more memory, and promoted clubs were mapped. The lesson is in the [season rollover checklist](operations.md#season-rollover-checklist), and the habit is to check alarm *states*, not the inbox.
 
+### Team xGC read from bench players' rows
+
+From the start of v2 until December 2026, `compute_team_xgc_at_gw` took the first history row it met for each fixture, assuming FPL ships the same xGC on every player's row. It doesn't: each row covers only that player's minutes, and over half are 0-minute rows reading 0.00. Every team's xGC came out at about half its true value, in an order set by DynamoDB scan order, so clean sheets were overrated and defenders from leaky sides (Ipswich, on the user's transfer suggestions) looked fine. The fitted `cs_w` and `concede_w` had quietly absorbed the average error, which is why the backtest never flagged it. Found by comparing transfer suggestions against the league table; fixed to use the full-match xGC, with GK/DEF clean-sheet and concede weights refit. Lesson: when a fitted weight lands far from 1.0, find out what it is compensating for.
+
 ### Stacked PRs that missed `main`
 
 Twice (#169, #174) a PR stacked on another merged into its parent's branch instead of `main`, because the repo doesn't auto-delete merged branches and so GitHub never retargeted the child. Both were re-landed (#170, #175). Avoid stacking; if you must, retarget the child before merging. The [stacked-PR replay](artifacts/README.md) walks through it commit by commit.
