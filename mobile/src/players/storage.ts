@@ -1,12 +1,10 @@
 /**
- * AsyncStorage persistence for the unified columns + filters + sort.
+ * AsyncStorage persistence for the player tables' columns, filters,
+ * sort, layout and saved views.
  *
- * Single global keys — both Players and My Team read/write the same
- * settings so a column the user pinned on one screen shows on the
- * other automatically. Per-screen storage keys were the original
- * design but were over-engineering: the whole point of the rebuild
- * is "see the same view on both", and forcing the user to configure
- * twice fights that.
+ * The unscoped column, filter and sort keys are My Team's list. Players
+ * read them once to seed its saved views (#294) and has used its own
+ * keys since.
  *
  * Garbage stored values fall back to defaults silently — a corrupt
  * entry shouldn't brick either screen.
@@ -34,7 +32,6 @@ const KEY_FILTERS = 'mobile.filters.v1';
 const KEY_SORT = 'mobile.sort.v1';
 const KEY_INTRODUCED_COLUMNS = 'mobile.columns.introduced.v1';
 const KEY_PLAYERS_LAYOUT = 'mobile.players.layout.v1';
-const KEY_GRID_SORT = 'mobile.players.gridSort.v1';
 const KEY_PLAYERS_FILTERS = 'mobile.players.filters.v1';
 const KEY_PLAYERS_VIEWS = 'mobile.players.views.v1';
 
@@ -154,14 +151,21 @@ export async function saveSort(sort: SortState): Promise<void> {
   await AsyncStorage.setItem(KEY_SORT, JSON.stringify(sort));
 }
 
-/** The gameweek grid keeps its own sort: its columns aren't the table's,
- *  and the table's sort is shared with My Team. */
-export function loadGridSort(): Promise<SortState> {
-  return loadSortFrom(KEY_GRID_SORT, DEFAULT_GRID_SORT);
+export type GridScreen = 'players' | 'myTeam';
+
+const KEY_GRID_SORT: Record<GridScreen, string> = {
+  players: 'mobile.players.gridSort.v1',
+  myTeam: 'mobile.myTeam.gridSort.v1',
+};
+
+/** Each screen's gameweek grid keeps its own sort: the grid's columns
+ *  aren't its table's. */
+export function loadGridSort(screen: GridScreen): Promise<SortState> {
+  return loadSortFrom(KEY_GRID_SORT[screen], DEFAULT_GRID_SORT);
 }
 
-export async function saveGridSort(sort: SortState): Promise<void> {
-  await AsyncStorage.setItem(KEY_GRID_SORT, JSON.stringify(sort));
+export async function saveGridSort(screen: GridScreen, sort: SortState): Promise<void> {
+  await AsyncStorage.setItem(KEY_GRID_SORT[screen], JSON.stringify(sort));
 }
 
 export async function loadPlayersLayout(): Promise<PlayersLayout> {

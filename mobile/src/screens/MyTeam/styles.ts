@@ -122,10 +122,8 @@ export const makeStyles = (colors: Colors) =>
     },
 
     controlBar: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
       paddingHorizontal: spacing.lg,
-      paddingTop: spacing.md,
+      paddingVertical: spacing.md,
     },
     pressed: effects.pressedSubtle,
 
@@ -146,8 +144,6 @@ export const makeStyles = (colors: Colors) =>
       overflow: 'hidden',
       fontWeight: '700',
     },
-
-    controlGroup: { flexDirection: 'row', gap: spacing.md },
 
     pitchScrollBody: {
       padding: spacing.lg,

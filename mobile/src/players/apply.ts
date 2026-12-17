@@ -189,3 +189,12 @@ export function activeFilterCount(
 ): number {
   return activeFilterChips(f).filter((chip) => !hidden.has(chip.id)).length;
 }
+
+/** Tapping the sorted column flips its direction; tapping another
+ *  sorts by it in its natural direction. */
+export function nextSort(current: SortState, key: FieldKey): SortState {
+  if (current.field === key) {
+    return { field: key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
+  }
+  return { field: key, dir: FIELD_DEFS[key].defaultSortDir };
+}

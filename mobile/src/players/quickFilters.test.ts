@@ -117,6 +117,14 @@ describe('quickFilterChipIds', () => {
     expect(activeFilterChips(filters)).toHaveLength(4);
     expect(activeFilterCount(filters, quickFilterChipIds(filters))).toBe(1);
   });
+
+  it('hides only the position chip when the screen shows only position', () => {
+    const filters = {
+      ...withPriceCap(withQuickPosition(EMPTY_FILTER, 'MID'), 8),
+      nailedOnly: true,
+    };
+    expect(activeFilterCount(filters, quickFilterChipIds(filters, 'position'))).toBe(2);
+  });
 });
 
 describe('return rate sample', () => {

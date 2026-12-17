@@ -40,7 +40,7 @@ export function isValidFplTeamId(raw: string): boolean {
 
 const MY_TEAM_VIEW_KEY = 'user.myTeamView';
 
-export const MY_TEAM_VIEWS = ['pitch', 'list'] as const;
+export const MY_TEAM_VIEWS = ['pitch', 'list', 'gameweeks'] as const;
 export type MyTeamView = (typeof MY_TEAM_VIEWS)[number];
 export const DEFAULT_MY_TEAM_VIEW: MyTeamView = 'pitch';
 
