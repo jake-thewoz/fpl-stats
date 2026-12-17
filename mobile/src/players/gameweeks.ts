@@ -16,6 +16,13 @@ export type GameweekFieldKey = (typeof GAMEWEEK_FIELD_KEYS)[number];
 /** The total column after the gameweeks: xP over the next five. */
 export const GRID_TOTAL_FIELD: FieldKey = 'xp_h5';
 
+/** The grid's pinned name column is narrower than the table's so five
+ *  gameweeks and the total fit a phone without scrolling sideways. */
+export const GRID_NAME_WIDTH = 128;
+export const GRID_COLUMN_WIDTHS: Partial<Record<FieldKey, number>> = {
+  [GRID_TOTAL_FIELD]: 56,
+};
+
 export const DEFAULT_GRID_SORT: SortState = { field: GRID_TOTAL_FIELD, dir: 'desc' };
 
 export function isGameweekField(key: FieldKey): key is GameweekFieldKey {

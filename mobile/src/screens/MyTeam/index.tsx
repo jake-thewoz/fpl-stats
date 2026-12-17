@@ -15,13 +15,16 @@ import {
 import { indexPlayerStats } from '../../api/playerStats';
 import { useFocusedTeamId } from '../../hooks/useFocusedTeamId';
 import { useFocusedPlayersConfig } from '../../hooks/useFocusedPlayersConfig';
+import { useGridSort } from '../../hooks/useGridSort';
 import { LoadingView } from '../../components/LoadingView';
 import { ErrorView } from '../../components/ErrorView';
 import { ActiveFilterChips } from '../../components/ActiveFilterChips';
+import { ColumnMenuDialog } from '../../components/ColumnMenuDialog';
 import { ColumnPickerDialog } from '../../components/ColumnPickerDialog';
-import { ControlButton } from '../../components/ControlButton';
+import { FilterButton } from '../../components/FilterButton';
 import { FilterDialog } from '../../components/FilterDialog';
 import { PlayerListTable } from '../../components/PlayerListTable';
+import { QuickFilterBar } from '../../components/QuickFilterBar';
 import { SegmentedControl, type SegmentOption } from '../../components/SegmentedControl';
 import {
   FIELD_DEFS,
@@ -29,9 +32,18 @@ import {
   heatCeiling,
   columnHeaderSublabels,
 } from '../../players/fields';
-import { applyAll, activeFilterCount } from '../../players/apply';
+import { applyAll, activeFilterCount, nextSort } from '../../players/apply';
+import {
+  GRID_COLUMN_WIDTHS,
+  GRID_NAME_WIDTH,
+  gridColumns,
+  gridGameweeks,
+  gridHeaderLabels,
+} from '../../players/gameweeks';
 import { POSITION_CODES } from '../../players/positions';
+import { quickFilterChipIds } from '../../players/quickFilters';
 import type { FieldKey } from '../../players/types';
+import { moveColumn } from '../../players/views';
 import type { MyTeamScreenProps } from '../../navigation/types';
 import {
   DEFAULT_MY_TEAM_VIEW,
@@ -56,7 +68,11 @@ type Props = MyTeamScreenProps;
 const VIEW_OPTIONS: readonly SegmentOption<MyTeamView>[] = [
   { value: 'pitch', label: 'Pitch' },
   { value: 'list', label: 'List' },
+  { value: 'gameweeks', label: 'Gameweeks' },
 ];
+
+/** My Team's quick filters: a fifteen-man squad needs only position. */
+const QUICK_FILTER_SET = 'position';
 
 export default function MyTeamScreen({ navigation }: Props) {
   const teamId = useFocusedTeamId();
@@ -90,7 +106,8 @@ function MyTeamContent({ teamId }: { teamId: string }) {
     const xpById = new Map(xpResp.players.map((p) => [p.player_id, p]));
     const upcoming = fixturesResp && indexUpcomingFixtures(fixturesResp);
     const statsById = statsResp && indexPlayerStats(statsResp);
-    const rows = squadRows(myTeamData.squad, xpById, upcoming, statsById);
+    const gameweeks = gridGameweeks(xpResp.horizon_gw_ids);
+    const rows = squadRows(myTeamData.squad, xpById, upcoming, statsById, gameweeks);
     return {
       myTeam: myTeamData,
       rows,
@@ -99,6 +116,7 @@ function MyTeamContent({ teamId }: { teamId: string }) {
       statsById,
       xpGameweek: xpResp.gameweek,
       fixtureGameweeks: upcoming?.gameweeks,
+      gridGameweeks: gameweeks,
     };
   }, [myTeamData, xpResp, fixturesResp, statsResp]);
   const { state, refreshing, onRefresh, onRetry } = useQueryState(
@@ -106,10 +124,10 @@ function MyTeamContent({ teamId }: { teamId: string }) {
     data,
   );
 
-  // Columns / filters / sort are shared with the Players tab via a
-  // single set of AsyncStorage keys; the hook re-reads on focus.
+  // My Team's own list config; the hook re-reads it on focus.
   const { columns, filters, sort, setColumns, setFilters, setSort } =
     useFocusedPlayersConfig();
+  const [gridSort, setGridSort] = useGridSort('myTeam');
 
   const [view, setView] = useState<MyTeamView>(DEFAULT_MY_TEAM_VIEW);
   useEffect(() => {
@@ -126,8 +144,18 @@ function MyTeamContent({ teamId }: { teamId: string }) {
     setMyTeamView(next);
   }, []);
 
+  const showGrid = view === 'gameweeks';
+  const activeSort = showGrid ? gridSort : sort;
+  const setActiveSort = showGrid ? setGridSort : setSort;
+
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [menuField, setMenuField] = useState<FieldKey | null>(null);
+  const [filterFocus, setFilterFocus] = useState<FieldKey | null>(null);
+  const quickChips = useMemo(
+    () => quickFilterChipIds(filters, QUICK_FILTER_SET),
+    [filters],
+  );
 
   const rows = useMemo<MyTeamRow[]>(
     () => (state.status === 'ok' ? state.data.rows : []),
@@ -187,19 +215,13 @@ function MyTeamContent({ teamId }: { teamId: string }) {
 
   const filteredSorted = useMemo(
     // Empty search: rely only on filters + sort.
-    () => applyAll(rows, '', filters, sort) as MyTeamRow[],
-    [rows, filters, sort],
+    () => applyAll(rows, '', filters, activeSort) as MyTeamRow[],
+    [rows, filters, activeSort],
   );
 
   const onTapColumnHeader = useCallback(
-    (key: FieldKey) => {
-      if (sort.field === key) {
-        setSort({ field: key, dir: sort.dir === 'asc' ? 'desc' : 'asc' });
-      } else {
-        setSort({ field: key, dir: FIELD_DEFS[key].defaultSortDir });
-      }
-    },
-    [sort, setSort],
+    (key: FieldKey) => setActiveSort(nextSort(activeSort, key)),
+    [activeSort, setActiveSort],
   );
 
   if (state.status === 'loading') return <LoadingView />;
@@ -214,6 +236,7 @@ function MyTeamContent({ teamId }: { teamId: string }) {
   }
 
   const { myTeam, xpGameweek, fixtureGameweeks } = state.data;
+  const showTable = view !== 'pitch';
 
   return (
     <View style={styles.container}>
@@ -226,15 +249,36 @@ function MyTeamContent({ teamId }: { teamId: string }) {
       {myTeam.picks?.active_chip === FREE_HIT_CHIP ? (
         <FreeHitBanner showingPersistentSquad={myTeam.showingPersistentSquad} />
       ) : null}
-      <ControlBar
-        view={view}
-        onChangeView={onChangeView}
-        filterCount={activeFilterCount(filters)}
-        onOpenFilter={() => setFiltersOpen(true)}
-        onOpenColumns={() => setColumnsOpen(true)}
-      />
-      {view === 'list' ? (
-        <ActiveFilterChips filters={filters} onChange={setFilters} />
+      <View style={styles.controlBar}>
+        <SegmentedControl options={VIEW_OPTIONS} value={view} onChange={onChangeView} />
+      </View>
+      {/* Filters shape the list and grid only; the pitch always shows the
+          full fifteen. Columns are picked from the header menu: a third
+          view leaves no room for a Columns button. */}
+      {showTable ? (
+        <>
+          <QuickFilterBar
+            filters={filters}
+            onChange={setFilters}
+            positions={POSITION_CODES}
+            priceBounds={null}
+            set={QUICK_FILTER_SET}
+            trailing={
+              <FilterButton
+                count={activeFilterCount(filters, quickChips)}
+                onPress={() => {
+                  setFilterFocus(null);
+                  setFiltersOpen(true);
+                }}
+              />
+            }
+          />
+          <ActiveFilterChips
+            filters={filters}
+            onChange={setFilters}
+            hidden={quickChips}
+          />
+        </>
       ) : null}
       {view === 'pitch' ? (
         rows.length === 0 ? (
@@ -282,9 +326,14 @@ function MyTeamContent({ teamId }: { teamId: string }) {
       ) : (
         <PlayerListTable
           data={filteredSorted}
-          columns={columns}
-          sort={sort}
+          columns={showGrid ? gridColumns(state.data.gridGameweeks.length) : columns}
+          sort={activeSort}
           onTapHeader={onTapColumnHeader}
+          // The grid's columns are fixed, so only the list offers the menu.
+          onLongPressHeader={showGrid ? undefined : setMenuField}
+          headerLabels={showGrid ? gridHeaderLabels(state.data.gridGameweeks) : undefined}
+          columnWidths={showGrid ? GRID_COLUMN_WIDTHS : undefined}
+          nameWidth={showGrid ? GRID_NAME_WIDTH : undefined}
           headerSublabels={columnHeaderSublabels(xpGameweek, fixtureGameweeks)}
           gameweeksPlayed={gameweeksPlayed}
           getId={(r) => r.id}
@@ -321,41 +370,26 @@ function MyTeamContent({ teamId }: { teamId: string }) {
         teams={availableTeams}
         onApply={setFilters}
         onClose={() => setFiltersOpen(false)}
+        focusField={filterFocus}
       />
-    </View>
-  );
-}
-
-function ControlBar({
-  view,
-  onChangeView,
-  filterCount,
-  onOpenFilter,
-  onOpenColumns,
-}: {
-  view: MyTeamView;
-  onChangeView: (next: MyTeamView) => void;
-  filterCount: number;
-  onOpenFilter: () => void;
-  onOpenColumns: () => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-
-  return (
-    <View style={styles.controlBar}>
-      <SegmentedControl options={VIEW_OPTIONS} value={view} onChange={onChangeView} />
-      {/* Filters and columns shape the list only; the pitch always shows
-          the full fifteen. */}
-      {view === 'list' ? (
-        <View style={styles.controlGroup}>
-          <ControlButton
-            label={filterCount > 0 ? `Filter (${filterCount})` : 'Filter'}
-            active={filterCount > 0}
-            onPress={onOpenFilter}
-          />
-          <ControlButton label="Columns" onPress={onOpenColumns} />
-        </View>
-      ) : null}
+      <ColumnMenuDialog
+        field={menuField}
+        columns={columns}
+        sort={sort}
+        onSort={(dir) => menuField != null && setSort({ field: menuField, dir })}
+        onFilter={() => {
+          setFilterFocus(menuField);
+          setFiltersOpen(true);
+        }}
+        onMove={(direction) =>
+          menuField != null && setColumns(moveColumn(columns, menuField, direction))
+        }
+        onHide={() =>
+          menuField != null && setColumns(columns.filter((c) => c !== menuField))
+        }
+        onChooseColumns={() => setColumnsOpen(true)}
+        onClose={() => setMenuField(null)}
+      />
     </View>
   );
 }

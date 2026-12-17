@@ -14,12 +14,15 @@ type Props = {
   onFilter: () => void;
   onMove: (direction: 'left' | 'right') => void;
   onHide: () => void;
+  /** Opens the column picker. */
+  onChooseColumns?: () => void;
   onClose: () => void;
 };
 
 /**
  * What a long-pressed column header offers: sort either way, filter on
- * the column, move it, or hide it. Each action closes the menu.
+ * the column, move it, hide it, or pick columns. Each action closes the
+ * menu.
  */
 export function ColumnMenuDialog({
   field,
@@ -29,6 +32,7 @@ export function ColumnMenuDialog({
   onFilter,
   onMove,
   onHide,
+  onChooseColumns,
   onClose,
 }: Props) {
   const def = field == null ? null : FIELD_DEFS[field];
@@ -71,6 +75,9 @@ export function ColumnMenuDialog({
             disabled={index < 0 || index >= columns.length - 1}
             onPress={run(() => onMove('right'))}
           />
+          {onChooseColumns ? (
+            <ActionRow label="Choose columns…" onPress={run(onChooseColumns)} />
+          ) : null}
           <ActionRow label="Hide column" destructive onPress={run(onHide)} />
         </Section>
       </ScrollView>

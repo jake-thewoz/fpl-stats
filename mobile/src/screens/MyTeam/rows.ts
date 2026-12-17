@@ -3,14 +3,14 @@ import type { PlayerStatValues } from '../../api/playerStats';
 import type { Player } from '../../api/players';
 import type { PlayerXp as PlayerXpRow } from '../../api/playersXp';
 import type { UpcomingFixtures } from '../../fixtures/upcoming';
-import { toJoinedPlayer } from '../../players/join';
+import { toJoinedPlayer, type JoinSources } from '../../players/join';
 import { HEAT_CEILING } from '../../theme/heat';
 import type { LineupSlot, PitchStat } from './lineup';
 import type { MyTeamRow } from './types';
 
 export const EMPTY_SQUAD_MESSAGE = 'No squad data available yet for this gameweek.';
 
-type PlayerXp = Pick<PlayerXpRow, 'xp' | 'xp_h3' | 'xp_h5'>;
+type PlayerXp = Pick<PlayerXpRow, 'xp' | 'xp_h3' | 'xp_h5' | 'xp_by_gw'>;
 type KnownPlayerEntry = SquadEntry & { player: NonNullable<SquadEntry['player']> };
 
 /** Pitch tiles show this gameweek's points, captain multiplier included,
@@ -22,18 +22,24 @@ export function gameweekPointsStat(slot: LineupSlot): PitchStat {
 }
 
 /** Squad entries as table/pitch rows. Players missing from `/players`
- *  are dropped; xP, fixture and extra stat columns stay empty when their
- *  data is omitted. */
+ *  are dropped; xP, fixture, gameweek grid and extra stat columns stay
+ *  empty when their data is omitted. */
 export function squadRows(
   squad: readonly SquadEntry[],
   xpById?: ReadonlyMap<number, PlayerXp>,
   upcoming?: UpcomingFixtures,
   statsById?: ReadonlyMap<number, PlayerStatValues>,
+  gridGameweeks?: readonly number[],
 ): MyTeamRow[] {
   return squad
     .filter((s): s is KnownPlayerEntry => s.player != null)
     .map((s) =>
-      toMyTeamRow(s, xpById?.get(s.player.id), upcoming, statsById?.get(s.player.id)),
+      toMyTeamRow(s, {
+        xp: xpById?.get(s.player.id),
+        upcoming,
+        stats: statsById?.get(s.player.id),
+        gridGameweeks,
+      }),
     );
 }
 
@@ -59,14 +65,9 @@ export function poolRows(
   }));
 }
 
-function toMyTeamRow(
-  s: KnownPlayerEntry,
-  xp: PlayerXp | undefined,
-  upcoming: UpcomingFixtures | undefined,
-  stats: PlayerStatValues | undefined,
-): MyTeamRow {
+function toMyTeamRow(s: KnownPlayerEntry, sources: JoinSources): MyTeamRow {
   return {
-    ...toJoinedPlayer(s.player, { xp, upcoming, stats }),
+    ...toJoinedPlayer(s.player, sources),
     squadSlot: s.pick.position,
     isStarter: s.isStarter,
     isCaptain: s.pick.is_captain,

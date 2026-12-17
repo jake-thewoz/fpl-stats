@@ -18,6 +18,10 @@ export const NAILED_START_SHARE = 0.75;
  *  between tiers of player. */
 export const PRICE_CAP_STEP = 0.5;
 
+/** Which quick filters a screen shows. My Team's squad is fifteen
+ *  players, so a price cap, "nailed" and "hide mine" don't apply. */
+export type QuickFilterSet = 'all' | 'position';
+
 /** The position control's "no filter" choice. */
 export const ALL_POSITIONS = 'All';
 
@@ -77,10 +81,16 @@ export function withPriceCap(f: FilterState, cap: number | null): FilterState {
 }
 
 /** Chips the quick filters already show, so the chip strip and the
- *  Filter badge on Players leave them out. */
-export function quickFilterChipIds(f: FilterState): ReadonlySet<string> {
-  const ids = new Set<string>([NAILED_CHIP_ID, HIDE_OWNED_CHIP_ID]);
+ *  Filter badge leave them out. */
+export function quickFilterChipIds(
+  f: FilterState,
+  set: QuickFilterSet = 'all',
+): ReadonlySet<string> {
+  const ids = new Set<string>();
   if (quickPosition(f) != null) ids.add(POSITIONS_CHIP_ID);
+  if (set === 'position') return ids;
+  ids.add(NAILED_CHIP_ID);
+  ids.add(HIDE_OWNED_CHIP_ID);
   if (priceCap(f) != null) ids.add(rangeChipId('price'));
   return ids;
 }

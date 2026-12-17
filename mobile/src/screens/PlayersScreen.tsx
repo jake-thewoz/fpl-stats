@@ -20,6 +20,7 @@ import { ActiveFilterChips } from '../components/ActiveFilterChips';
 import { ColumnMenuDialog } from '../components/ColumnMenuDialog';
 import { ColumnPickerDialog } from '../components/ColumnPickerDialog';
 import { ControlButton } from '../components/ControlButton';
+import { FilterButton } from '../components/FilterButton';
 import { FilterDialog } from '../components/FilterDialog';
 import { PlayerListTable } from '../components/PlayerListTable';
 import { PlayerNameCell } from '../components/PlayerNameCell';
@@ -27,14 +28,11 @@ import { QuickFilterBar } from '../components/QuickFilterBar';
 import { ViewBar } from '../components/ViewBar';
 import { ViewDialog, type ViewDialogMode } from '../components/ViewDialog';
 import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
+import { columnHeaderSublabels, gameweeksPlayedBefore } from '../players/fields';
+import { applyAll, activeFilterCount, nextSort } from '../players/apply';
 import {
-  FIELD_DEFS,
-  columnHeaderSublabels,
-  gameweeksPlayedBefore,
-} from '../players/fields';
-import { applyAll, activeFilterCount } from '../players/apply';
-import {
-  GRID_TOTAL_FIELD,
+  GRID_COLUMN_WIDTHS,
+  GRID_NAME_WIDTH,
   gridColumns,
   gridGameweeks,
   gridHeaderLabels,
@@ -59,11 +57,6 @@ const LAYOUT_OPTIONS: readonly SegmentOption<PlayersLayout>[] = [
   { value: 'table', label: 'Table' },
   { value: 'gameweeks', label: 'Gameweeks' },
 ];
-
-/** The grid's pinned name column is narrower than the table's so five
- *  gameweeks and the total fit a phone without scrolling sideways. */
-const GRID_NAME_WIDTH = 128;
-const GRID_COLUMN_WIDTHS: Partial<Record<FieldKey, number>> = { [GRID_TOTAL_FIELD]: 56 };
 
 type CombinedData = {
   players: JoinedPlayer[];
@@ -319,6 +312,7 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
         onHide={() =>
           menuField != null && setColumns(columns.filter((c) => c !== menuField))
         }
+        onChooseColumns={() => setColumnsOpen(true)}
         onClose={() => setMenuField(null)}
       />
       <ViewDialog
@@ -336,15 +330,6 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
 // ---------------------------------------------------------------------------
 // Subcomponents
 // ---------------------------------------------------------------------------
-
-/** Tapping the sorted column flips its direction; tapping another
- *  sorts by it in its natural direction. */
-function nextSort(current: SortState, key: FieldKey): SortState {
-  if (current.field === key) {
-    return { field: key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
-  }
-  return { field: key, dir: FIELD_DEFS[key].defaultSortDir };
-}
 
 function ControlBar({
   layout,
@@ -372,11 +357,7 @@ function ControlBar({
         />
       </View>
       <View style={styles.controlButtons}>
-        <ControlButton
-          label={filterCount > 0 ? `Filter (${filterCount})` : 'Filter'}
-          active={filterCount > 0}
-          onPress={onOpenFilter}
-        />
+        <FilterButton count={filterCount} onPress={onOpenFilter} />
         {onOpenColumns ? <ControlButton label="Columns" onPress={onOpenColumns} /> : null}
       </View>
     </View>
