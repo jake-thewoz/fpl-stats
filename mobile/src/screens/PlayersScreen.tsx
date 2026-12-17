@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { TextInput } from '../components/Text';
 import { useQuery } from '@tanstack/react-query';
 import { indexPlayerStats } from '../api/playerStats';
 import { useFocusedTeamId } from '../hooks/useFocusedTeamId';
@@ -13,17 +12,20 @@ import {
   playersXpQuery,
 } from '../query/queries';
 import { indexUpcomingFixtures } from '../fixtures/upcoming';
-import { useFocusedPlayersConfig } from '../hooks/useFocusedPlayersConfig';
+import { usePlayersViews } from '../hooks/usePlayersViews';
 import { usePlayersLayout } from '../hooks/usePlayersLayout';
 import { LoadingView } from '../components/LoadingView';
 import { ErrorView } from '../components/ErrorView';
 import { ActiveFilterChips } from '../components/ActiveFilterChips';
+import { ColumnMenuDialog } from '../components/ColumnMenuDialog';
 import { ColumnPickerDialog } from '../components/ColumnPickerDialog';
 import { ControlButton } from '../components/ControlButton';
 import { FilterDialog } from '../components/FilterDialog';
 import { PlayerListTable } from '../components/PlayerListTable';
 import { PlayerNameCell } from '../components/PlayerNameCell';
 import { QuickFilterBar } from '../components/QuickFilterBar';
+import { ViewBar } from '../components/ViewBar';
+import { ViewDialog, type ViewDialogMode } from '../components/ViewDialog';
 import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
 import {
   FIELD_DEFS,
@@ -40,16 +42,16 @@ import {
 import { toJoinedPlayer } from '../players/join';
 import { POSITION_CODES } from '../players/positions';
 import { quickFilterChipIds } from '../players/quickFilters';
-import type { FieldKey, JoinedPlayer, PlayersLayout, SortState } from '../players/types';
+import type {
+  FieldKey,
+  FilterState,
+  JoinedPlayer,
+  PlayersLayout,
+  SortState,
+} from '../players/types';
+import { moveColumn } from '../players/views';
 import type { PlayersScreenProps } from '../navigation/types';
-import {
-  fontSize,
-  radius,
-  spacing,
-  useTheme,
-  useThemedStyles,
-  type Colors,
-} from '../theme';
+import { spacing, useTheme, useThemedStyles, type Colors } from '../theme';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -119,11 +121,26 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
     data,
   );
 
-  // Columns and sort are shared with the My Team tab; filters are the
-  // Players tab's own, since its quick filters change often. The hook
-  // re-reads on focus.
-  const { columns, filters, sort, setColumns, setFilters, setSort } =
-    useFocusedPlayersConfig('players');
+  // Saved views (#294) hold the table's columns, sort and filters; every
+  // change saves into the active view. My Team keeps its own config.
+  const views = usePlayersViews();
+  const { columns, sort, filters } = views.active;
+  const { update: updateView } = views;
+  const setColumns = useCallback(
+    (next: FieldKey[]) => updateView({ columns: next }),
+    [updateView],
+  );
+  const setSort = useCallback(
+    (next: SortState) => updateView({ sort: next }),
+    [updateView],
+  );
+  const setFilters = useCallback(
+    (next: FilterState) => updateView({ filters: next }),
+    [updateView],
+  );
+  const [viewDialog, setViewDialog] = useState<ViewDialogMode | null>(null);
+  const [menuField, setMenuField] = useState<FieldKey | null>(null);
+  const [filterFocus, setFilterFocus] = useState<FieldKey | null>(null);
   const { layout, gridSort, setLayout, setGridSort } = usePlayersLayout();
   const showGrid = layout === 'gameweeks';
   const activeSort = showGrid ? gridSort : sort;
@@ -193,7 +210,7 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
     [activeSort, setActiveSort],
   );
 
-  if (state.status === 'loading') return <LoadingView />;
+  if (state.status === 'loading' || !views.loaded) return <LoadingView />;
   if (state.status === 'error') {
     return (
       <ErrorView
@@ -206,12 +223,26 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
 
   return (
     <View style={styles.container}>
-      <SearchBar value={searchInput} onChange={setSearchInput} />
+      <ViewBar
+        views={views.views}
+        activeId={views.active.id}
+        onSelect={views.select}
+        onEdit={(id) => {
+          const view = views.views.find((v) => v.id === id);
+          if (view != null) setViewDialog({ kind: 'edit', view });
+        }}
+        onSaveNew={() => setViewDialog({ kind: 'save', suggestedName: '' })}
+        search={searchInput}
+        onSearchChange={setSearchInput}
+      />
       <ControlBar
         layout={layout}
         onChangeLayout={setLayout}
         filterCount={activeFilterCount(filters, quickChips)}
-        onOpenFilter={() => setFiltersOpen(true)}
+        onOpenFilter={() => {
+          setFilterFocus(null);
+          setFiltersOpen(true);
+        }}
         onOpenColumns={showGrid ? undefined : () => setColumnsOpen(true)}
       />
       <QuickFilterBar
@@ -226,6 +257,8 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
         columns={showGrid ? gridColumns(state.data.gridGameweeks.length) : columns}
         sort={activeSort}
         onTapHeader={onTapColumnHeader}
+        // The grid's columns are fixed, so only the table offers the menu.
+        onLongPressHeader={showGrid ? undefined : setMenuField}
         headerLabels={showGrid ? gridHeaderLabels(state.data.gridGameweeks) : undefined}
         columnWidths={showGrid ? GRID_COLUMN_WIDTHS : undefined}
         nameWidth={showGrid ? GRID_NAME_WIDTH : undefined}
@@ -269,6 +302,32 @@ export default function PlayersScreen(_props: PlayersScreenProps) {
         teams={availableTeams}
         onApply={setFilters}
         onClose={() => setFiltersOpen(false)}
+        focusField={filterFocus}
+      />
+      <ColumnMenuDialog
+        field={menuField}
+        columns={columns}
+        sort={sort}
+        onSort={(dir) => menuField != null && setSort({ field: menuField, dir })}
+        onFilter={() => {
+          setFilterFocus(menuField);
+          setFiltersOpen(true);
+        }}
+        onMove={(direction) =>
+          menuField != null && setColumns(moveColumn(columns, menuField, direction))
+        }
+        onHide={() =>
+          menuField != null && setColumns(columns.filter((c) => c !== menuField))
+        }
+        onClose={() => setMenuField(null)}
+      />
+      <ViewDialog
+        mode={viewDialog}
+        onSaveAs={views.saveAs}
+        onRename={views.rename}
+        onReset={views.reset}
+        onDelete={views.remove}
+        onClose={() => setViewDialog(null)}
       />
     </View>
   );
@@ -285,31 +344,6 @@ function nextSort(current: SortState, key: FieldKey): SortState {
     return { field: key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
   }
   return { field: key, dir: FIELD_DEFS[key].defaultSortDir };
-}
-
-function SearchBar({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  const { colors } = useTheme();
-  const styles = useThemedStyles(makeStyles);
-
-  return (
-    <View style={styles.searchRow}>
-      <TextInput
-        style={styles.searchInput}
-        placeholder="Search by name or team"
-        placeholderTextColor={colors.textMuted}
-        value={value}
-        onChangeText={onChange}
-        autoCorrect={false}
-        autoCapitalize="none"
-      />
-    </View>
-  );
 }
 
 function ControlBar({
@@ -356,22 +390,6 @@ function ControlBar({
 const makeStyles = (colors: Colors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
-
-    searchRow: {
-      paddingHorizontal: spacing.lg,
-      paddingTop: spacing.base,
-      paddingBottom: spacing.xs,
-    },
-    searchInput: {
-      fontSize: fontSize.base,
-      color: colors.textPrimary,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.base,
-      backgroundColor: colors.surface,
-      borderRadius: radius.base,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
 
     controlBar: {
       flexDirection: 'row',

@@ -20,6 +20,12 @@ import {
   type SortState,
 } from './types';
 import { DEFAULT_GRID_SORT } from './gameweeks';
+import {
+  PRESET_VIEWS,
+  initialViewsState,
+  type PlayersView,
+  type ViewsState,
+} from './views';
 import { EMPTY_FILTER } from './types';
 import { DEFAULT_COLUMNS, DEFAULT_SORT, FIELD_DEFS, INTRODUCED_COLUMNS } from './fields';
 
@@ -30,6 +36,7 @@ const KEY_INTRODUCED_COLUMNS = 'mobile.columns.introduced.v1';
 const KEY_PLAYERS_LAYOUT = 'mobile.players.layout.v1';
 const KEY_GRID_SORT = 'mobile.players.gridSort.v1';
 const KEY_PLAYERS_FILTERS = 'mobile.players.filters.v1';
+const KEY_PLAYERS_VIEWS = 'mobile.players.views.v1';
 
 function isFieldKey(value: unknown): value is FieldKey {
   return typeof value === 'string' && value in FIELD_DEFS;
@@ -111,20 +118,15 @@ export async function loadFilters(): Promise<FilterState> {
   }
 }
 
-/** The Players tab's own filters. Its quick filters change often, and
- *  sharing them would filter My Team too. The first load starts from
- *  the shared filters, so nothing a user had set disappears. */
-export async function loadPlayersFilters(): Promise<FilterState> {
+/** The Players tab's filters from before saved views (#294), falling back
+ *  to the shared ones from before that. Read once, to build "My view". */
+async function loadPlayersFilters(): Promise<FilterState> {
   try {
     const raw = await AsyncStorage.getItem(KEY_PLAYERS_FILTERS);
     return raw ? parseFilters(raw) : await loadFilters();
   } catch {
     return EMPTY_FILTER;
   }
-}
-
-export async function savePlayersFilters(filters: FilterState): Promise<void> {
-  await AsyncStorage.setItem(KEY_PLAYERS_FILTERS, JSON.stringify(filters));
 }
 
 export async function saveFilters(filters: FilterState): Promise<void> {
@@ -173,4 +175,59 @@ export async function loadPlayersLayout(): Promise<PlayersLayout> {
 
 export async function savePlayersLayout(layout: PlayersLayout): Promise<void> {
   await AsyncStorage.setItem(KEY_PLAYERS_LAYOUT, layout);
+}
+
+/**
+ * The Players tab's saved views. The first load builds them from the
+ * columns, sort and filters the tab used before views existed, so a user's
+ * setup carries over as "My view". After that the tab reads only these;
+ * My Team keeps the shared column and sort keys to itself.
+ */
+export async function loadViewsState(): Promise<ViewsState> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_PLAYERS_VIEWS);
+    const parsed = raw ? parseViewsState(raw) : null;
+    if (parsed != null) return parsed;
+  } catch {
+    // Fall through to rebuilding from the pre-views setup.
+  }
+  const [columns, sort, filters] = await Promise.all([
+    loadColumns(),
+    loadSort(),
+    loadPlayersFilters(),
+  ]);
+  return initialViewsState({ columns, sort, filters });
+}
+
+export async function saveViewsState(state: ViewsState): Promise<void> {
+  await AsyncStorage.setItem(KEY_PLAYERS_VIEWS, JSON.stringify(state));
+}
+
+/** Null when nothing usable is stored. Views with a broken shape are
+ *  dropped, unknown columns skipped. */
+function parseViewsState(raw: string): ViewsState | null {
+  const parsed = JSON.parse(raw) as Partial<ViewsState>;
+  if (!Array.isArray(parsed.views)) return null;
+  const views = parsed.views.flatMap((v: Partial<PlayersView>): PlayersView[] => {
+    if (typeof v.id !== 'string' || typeof v.name !== 'string') return [];
+    if (!Array.isArray(v.columns) || v.sort == null || v.filters == null) return [];
+    if (!isFieldKey(v.sort.field)) return [];
+    return [
+      {
+        id: v.id,
+        name: v.name,
+        columns: v.columns.filter(isFieldKey),
+        sort: { field: v.sort.field, dir: v.sort.dir === 'asc' ? 'asc' : 'desc' },
+        filters: parseFilters(JSON.stringify(v.filters)),
+        ...(v.presetId != null && v.presetId in PRESET_VIEWS
+          ? { presetId: v.presetId }
+          : {}),
+      },
+    ];
+  });
+  if (views.length === 0) return null;
+  const activeViewId = views.some((v) => v.id === parsed.activeViewId)
+    ? (parsed.activeViewId as string)
+    : views[0].id;
+  return { views, activeViewId };
 }

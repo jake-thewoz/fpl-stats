@@ -143,14 +143,33 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
         title: 'Using the table',
         entries: [
           {
+            term: 'Views',
+            meaning:
+              'The chips along the top. Each view keeps its own columns, sort and filters, and anything you change saves into the view you’re on. Save view keeps a copy under a new name. Long-press a view to rename it, reset a preset, or delete one you saved.',
+          },
+          {
+            term: 'Search',
+            meaning: 'The magnifier before the views. Close it to clear the search.',
+          },
+          {
             term: 'Sorting',
             meaning:
               'Tap any column heading to sort by it. Tap again to flip the order. The arrow shows the current sort.',
           },
           {
+            term: 'Column menu',
+            meaning:
+              'Long-press a column heading to sort it either way, filter on it, move it left or right, or hide it.',
+          },
+          {
+            term: 'Quick filters',
+            meaning:
+              'Position, a price cap, Nailed (players who started at least three in four gameweeks so far) and Hide mine sit above the table.',
+          },
+          {
             term: 'Filter',
             meaning:
-              'Narrow by position, club, price and more. Active filters appear as chips; tap a chip to remove it.',
+              'Everything else: club, and a range for any stat. Active filters appear as chips; tap a chip to remove it.',
           },
           {
             term: 'Columns',

@@ -35,6 +35,8 @@ type Props = {
   /** Available team values. */
   teams: readonly string[];
   onApply: (filter: FilterState) => void;
+  /** Opens on the tab holding this field, e.g. from a column's menu. */
+  focusField?: FieldKey | null;
 };
 
 export function FilterDialog({
@@ -44,6 +46,7 @@ export function FilterDialog({
   positions,
   teams,
   onApply,
+  focusField,
 }: Props) {
   const styles = useThemedStyles(makeStyles);
   // Draft state lives only while the dialog is open. Re-seeded from the
@@ -56,7 +59,12 @@ export function FilterDialog({
   const rangesSetIn = (g: FieldGroup) =>
     g.fields.filter((f) => isActiveRange(draft.ranges[f.key])).length;
   useEffect(() => {
-    if (visible) setDraft(filter);
+    if (!visible) return;
+    setDraft(filter);
+    const focusGroup = FIELD_GROUPS.find((g) =>
+      g.fields.some((f) => f.key === focusField),
+    );
+    if (focusGroup != null) setActiveGroup(focusGroup.key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
