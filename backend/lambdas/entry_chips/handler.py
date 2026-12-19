@@ -1,7 +1,9 @@
 """Read API — GET /entry/{teamId}/chips.
 
 Every chip window this season (from the cached bootstrap ``chips`` list)
-and, for each, the gameweek this team played it in, or null. Since
+and, for each, the gameweek this team played it in, or null. Alongside
+them, each gameweek's deadline and the team's points in every gameweek
+played so far, so the app can lay chips out on the season. Since
 2025-26 each chip has two windows (GW1/2-19 and GW20-38), so a used chip
 is matched to the window whose name matches and whose event range holds
 the gameweek it was played in.
@@ -36,7 +38,7 @@ from cache_aside import (
     physical_ttl,
 )
 from fpl_session import make_fpl_session
-from schemas import SCHEMA_VERSION, Bootstrap, Chip, EntryChip, EntryFullHistory
+from schemas import SCHEMA_VERSION, Bootstrap, Chip, EntryChip, EntryFullHistory, Gameweek
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -133,11 +135,26 @@ def chip_windows(windows: list[Chip], used: list[EntryChip]) -> list[dict[str, A
     return rows
 
 
-def _read_windows(table: Any) -> list[Chip] | None:
+def gameweek_deadlines(gameweeks: list[Gameweek]) -> list[dict[str, Any]]:
+    return [
+        {"event": gameweek.id, "deadline_time": gameweek.deadline_time}
+        for gameweek in sorted(gameweeks, key=lambda gameweek: gameweek.id)
+    ]
+
+
+def gameweek_points(history: EntryFullHistory) -> list[dict[str, int]]:
+    return [
+        {"event": row.event, "points": row.points}
+        for row in sorted(history.current, key=lambda row: row.event)
+    ]
+
+
+def _read_bootstrap(table: Any) -> Bootstrap | None:
     item = table.get_item(Key=BOOTSTRAP_KEY).get("Item")
     if not item or item.get("schema_version") != SCHEMA_VERSION:
         return None
-    return Bootstrap.model_validate(item["data"]).chips or None
+    bootstrap = Bootstrap.model_validate(item["data"])
+    return bootstrap if bootstrap.chips else None
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -147,8 +164,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     table = boto3.resource("dynamodb").Table(os.environ["CACHE_TABLE_NAME"])
 
-    windows = _read_windows(table)
-    if windows is None:
+    bootstrap = _read_bootstrap(table)
+    if bootstrap is None:
         log.warning("No chip windows in the cached bootstrap")
         return _response(503, {"error": "cache not ready"})
 
@@ -174,11 +191,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             _put_history(table, team_id, history, now)
             history_data, cache, fetched_at = history.model_dump(), CACHE_MISS, int(now)
 
-    used = EntryFullHistory.model_validate(history_data).chips
+    history = EntryFullHistory.model_validate(history_data)
     return _response(200, {
         "schema_version": SCHEMA_VERSION,
         "team_id": team_id,
-        "windows": chip_windows(windows, used),
+        "windows": chip_windows(bootstrap.chips, history.chips),
+        "gameweeks": gameweek_deadlines(bootstrap.gameweeks),
+        "points": gameweek_points(history),
         "fetched_at": fetched_at,
         "cache": cache,
     })

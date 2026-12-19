@@ -28,9 +28,17 @@ CHIPS = [
     {"id": 7, "name": "bboost", "number": 1, "start_event": SECOND_HALF_START, "stop_event": LAST_GAMEWEEK, "chip_type": "team"},
 ]
 
+GAMEWEEKS = [
+    {"id": 2, "name": "Gameweek 2", "deadline_time": "2026-08-29T10:00:00Z", "is_current": True, "is_next": False, "finished": False},
+    {"id": 1, "name": "Gameweek 1", "deadline_time": "2026-08-22T17:30:00Z", "is_current": False, "is_next": False, "finished": True},
+]
+
 # Played the first wildcard in GW5 and the second-half bench boost in GW24.
 RAW_HISTORY = {
-    "current": [],
+    "current": [
+        {"event": 2, "points": 61, "total_points": 119},
+        {"event": 1, "points": 58, "total_points": 58},
+    ],
     "chips": [
         {"name": "wildcard", "time": "2026-09-20T10:00:00Z", "event": 5},
         {"name": "bboost", "time": "2027-02-01T10:00:00Z", "event": 24},
@@ -43,7 +51,7 @@ def _bootstrap_item(chips=CHIPS, schema_version=SCHEMA_VERSION) -> dict:
         "pk": "fpl#bootstrap",
         "sk": "latest",
         "schema_version": schema_version,
-        "data": {"teams": [], "positions": [], "players": [], "gameweeks": [], "chips": chips},
+        "data": {"teams": [], "positions": [], "players": [], "gameweeks": GAMEWEEKS, "chips": chips},
     }
 
 
@@ -174,3 +182,15 @@ def test_bootstrap_without_chips_returns_503(mock_table, patch_fetch, bootstrap)
 @pytest.mark.parametrize("team_id", ["abc", "0", "-5"])
 def test_invalid_team_id_returns_400(mock_table, team_id):
     assert lambda_handler(_event(team_id), None)["statusCode"] == 400
+
+
+def test_response_carries_deadlines_and_points_in_gameweek_order(mock_table, patch_fetch):
+    patch_fetch.return_value = RAW_HISTORY
+
+    body = json.loads(lambda_handler(_event(), None)["body"])
+
+    assert body["gameweeks"] == [
+        {"event": 1, "deadline_time": "2026-08-22T17:30:00Z"},
+        {"event": 2, "deadline_time": "2026-08-29T10:00:00Z"},
+    ]
+    assert body["points"] == [{"event": 1, "points": 58}, {"event": 2, "points": 61}]
