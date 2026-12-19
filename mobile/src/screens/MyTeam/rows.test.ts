@@ -31,23 +31,23 @@ describe('gameweekSubline', () => {
   });
 
   it('shows only points for a player yet to play', () => {
-    expect(gameweekSubline({ gwPoints: 0, gwStats: stats({}) })).toEqual(['0 GW pts']);
+    expect(gameweekSubline({ gwPoints: 0, gwStats: stats({}) })).toEqual(['0 pts']);
   });
 
   it('adds minutes once the player has played', () => {
     expect(gameweekSubline({ gwPoints: 2, gwStats: stats({ minutes: 67 }) })).toEqual([
-      '2 GW pts',
+      '2 pts',
       "67'",
     ]);
   });
 
-  it('adds bonus still to be confirmed', () => {
+  it('says how much of the points is bonus still to be confirmed', () => {
     const row = { gwPoints: 8, gwStats: stats({ minutes: 90, provisional_bonus: 2 }) };
-    expect(gameweekSubline(row)).toEqual(['8 GW pts', "90'", '+2 bonus']);
+    expect(gameweekSubline(row)).toEqual(['8 pts (2 prov.)', "90'"]);
   });
 
   it('leaves out unknown provisional bonus', () => {
     const row = { gwPoints: 8, gwStats: stats({ minutes: 90, provisional_bonus: null }) };
-    expect(gameweekSubline(row)).toEqual(['8 GW pts', "90'"]);
+    expect(gameweekSubline(row)).toEqual(['8 pts', "90'"]);
   });
 });

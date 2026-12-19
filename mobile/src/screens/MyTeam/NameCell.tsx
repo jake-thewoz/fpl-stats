@@ -13,7 +13,9 @@ import type { MyTeamRow } from './types';
  */
 export function MyTeamNameCell({ row }: { row: MyTeamRow }) {
   const styles = useThemedStyles(makeStyles);
-  const subParts = [row.team, row.position];
+  // The shirt beside the name already shows the club, so the sub-line
+  // leaves it out to make room for the gameweek's points and minutes.
+  const subParts = [row.position];
   if (!row.isStarter) subParts.push('Bench');
   subParts.push(...gameweekSubline(row));
 

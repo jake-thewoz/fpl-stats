@@ -103,6 +103,7 @@ function pick(element: number, position: number, multiplier = 1): Pick {
 function picksResponse(
   squad: Pick[],
   activeChip: string | null = null,
+  extra: Partial<EntryGameweekResponse['entry']> = {},
 ): EntryGameweekResponse {
   return {
     schema_version: 1,
@@ -118,13 +119,19 @@ function picksResponse(
       event_transfers: null,
       event_transfers_cost: null,
       points_on_bench: null,
+      rank: null,
+      overall_rank: null,
       active_chip: activeChip,
       captain: null,
       vice_captain: null,
       squad,
+      automatic_subs: [],
+      ...extra,
     },
   };
 }
+
+const HAALAND_PROVISIONAL = 3;
 
 function liveElement(
   id: number,
@@ -163,7 +170,7 @@ const LIVE: GameweekLiveResponse = {
   elements: [
     liveElement(HAALAND_ID, HAALAND_POINTS, HAALAND_MINUTES, {
       goals_scored: 1,
-      provisional_bonus: 3,
+      provisional_bonus: HAALAND_PROVISIONAL,
     }),
     liveElement(BENCH_PLAYER_ID, BENCH_PLAYER_POINTS, BENCH_PLAYER_MINUTES),
   ],
@@ -201,11 +208,14 @@ describe('assembleMyTeam', () => {
     const team = assembleMyTeam(sources());
     const [captain, bench] = team?.squad ?? [];
     expect(captain?.player?.name).toBe('Haaland');
-    expect(captain?.gwPointsRaw).toBe(HAALAND_POINTS);
-    expect(captain?.gwPoints).toBe(HAALAND_POINTS * CAPTAIN_MULTIPLIER);
+    expect(captain?.gwPointsRaw).toBe(HAALAND_POINTS + HAALAND_PROVISIONAL);
+    expect(captain?.gwPoints).toBe(
+      (HAALAND_POINTS + HAALAND_PROVISIONAL) * CAPTAIN_MULTIPLIER,
+    );
+    expect(captain?.provisionalBonus).toBe(HAALAND_PROVISIONAL);
     expect(captain?.minutes).toBe(HAALAND_MINUTES);
     expect(captain?.gwStats?.goals_scored).toBe(1);
-    expect(captain?.gwStats?.provisional_bonus).toBe(3);
+    expect(captain?.gwStats?.provisional_bonus).toBe(HAALAND_PROVISIONAL);
     expect(captain?.isStarter).toBe(true);
     expect(bench?.isStarter).toBe(false);
   });
@@ -235,6 +245,34 @@ describe('assembleMyTeam', () => {
     expect(assembleMyTeam(sources({ live: pending() }))).toBeUndefined();
     const team = assembleMyTeam(sources({ live: failed(new Error('HTTP 404')) }));
     expect(team?.squad[0]?.gwPoints).toBeNull();
+  });
+
+  it('adds provisional bonus to the score card, multipliers applied', () => {
+    const team = assembleMyTeam(sources());
+    // Haaland's 3 as captain; the benched player has none.
+    expect(team?.provisionalBonusPoints).toBe(HAALAND_PROVISIONAL * CAPTAIN_MULTIPLIER);
+  });
+
+  it('marks FPL auto-subs on the players they swapped', () => {
+    const team = assembleMyTeam(
+      sources({
+        picks: loaded(
+          picksResponse(SQUAD, null, {
+            automatic_subs: [{ element_in: BENCH_PLAYER_ID, element_out: HAALAND_ID }],
+          }),
+        ),
+      }),
+    );
+    const [captain, bench] = team?.squad ?? [];
+    expect(captain?.autoSub).toBe('out');
+    expect(bench?.autoSub).toBe('in');
+  });
+
+  it("reads last gameweek's overall rank without waiting for it", () => {
+    expect(assembleMyTeam(sources())?.previousOverallRank).toBeNull();
+    const previous = loaded(picksResponse(SQUAD, null, { overall_rank: 1_610_000 }));
+    const team = assembleMyTeam(sources({ previousGameweek: previous }));
+    expect(team?.previousOverallRank).toBe(1_610_000);
   });
 
   describe('with Free Hit active', () => {

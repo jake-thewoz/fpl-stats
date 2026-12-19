@@ -101,7 +101,7 @@ All routes are `GET`. Lambdas marked **cache-aside** call FPL on a miss; the res
 | `/players` | `players` | cache only | My Team, Players, Transfers, Friend Team |
 | `/players/stats` | `players_stats` | cache only | Players and My Team extra columns |
 | `/entry/{teamId}` | `entry` | cache-aside, 15 s timeout | My Team, Players, Friends |
-| `/entry/{teamId}/gameweek/{gw}` | `entry_gameweek` | cache-aside, 15 s | My Team, Players, Friend Team |
+| `/entry/{teamId}/gameweek/{gw}` | `entry_gameweek` | cache-aside, 15 s | My Team, Players, Friend Team. Picks, the gameweek's points and ranks, and FPL's `automatic_subs` once made. The previous gameweek's `overall_rank` drives the rank arrow on the score card |
 | `/gameweek/{gw}/live` | `gameweek_live` | cache-aside, 15 s | My Team, Players, Friend Team. Per player: points, minutes, match events (goals, assists, clean sheets, cards, saves, defensive contributions), bonus, BPS, Dream Team, and the provisional bonus worked out from each unconfirmed fixture's BPS (from FPL's `/fixtures/?event={gw}`, not inside `total_points`) |
 | `/league/{leagueId}/members` | `league_members` | cache-aside, 15 s | Friends → Import league |
 | `/analytics/player/{id}/form` | `analytics_player_form` | cache only | nothing in the app yet |

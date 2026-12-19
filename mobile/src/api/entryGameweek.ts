@@ -8,6 +8,13 @@ export type Pick = {
   is_vice_captain: boolean;
 };
 
+/** A substitution FPL made for a starter who didn't play. Filled in
+ *  once the gameweek's matches are done. */
+export type AutomaticSub = {
+  element_in: number;
+  element_out: number;
+};
+
 export type EntryGameweek = {
   team_id: number;
   gameweek: number;
@@ -18,10 +25,15 @@ export type EntryGameweek = {
   event_transfers: number | null;
   event_transfers_cost: number | null;
   points_on_bench: number | null;
+  /** This gameweek's rank. */
+  rank: number | null;
+  /** Overall rank after this gameweek (live for the current one). */
+  overall_rank: number | null;
   active_chip: string | null;
   captain: number | null;
   vice_captain: number | null;
   squad: Pick[];
+  automatic_subs: AutomaticSub[];
 };
 
 export type EntryGameweekResponse = {

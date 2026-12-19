@@ -58,6 +58,7 @@ import { LineupControls, type LineupSource } from './LineupControls';
 import { MyTeamNameCell } from './NameCell';
 import { EMPTY_SQUAD_MESSAGE, gameweekPointsStat, poolRows, squadRows } from './rows';
 import { PitchView } from './PitchView';
+import { decorateLineup } from './tileDecor';
 import { makeStyles } from './styles';
 import { DEFAULT_LINEUP_METRIC, suggestLineup, type LineupMetric } from './suggestLineup';
 import type { MyTeamRow } from './types';
@@ -190,6 +191,7 @@ function MyTeamContent({ teamId }: { teamId: string }) {
     return buildWildcard(pool, wildcardMetric, budget, rows);
   }, [lineupSource, data, playersPool, wildcardMetric, budget, rows]);
   const pickedLineup = useMemo(() => lineupFromPicks(rows), [rows]);
+  const pickedDecor = useMemo(() => decorateLineup(pickedLineup), [pickedLineup]);
   const suggestion = useMemo(
     () => suggestLineup(rows, lineupMetric),
     [rows, lineupMetric],
@@ -244,6 +246,8 @@ function MyTeamContent({ teamId }: { teamId: string }) {
         entry={myTeam.entry}
         gameweek={myTeam.gameweek}
         activeChip={myTeam.picks?.active_chip}
+        provisionalBonus={myTeam.provisionalBonusPoints}
+        previousOverallRank={myTeam.previousOverallRank}
       />
       {myTeam.picksError ? <PicksUnavailableNote message={myTeam.picksError} /> : null}
       {myTeam.picks?.active_chip === FREE_HIT_CHIP ? (
@@ -318,6 +322,8 @@ function MyTeamContent({ teamId }: { teamId: string }) {
                     ? metricStat
                     : gameweekPointsStat
               }
+              // Live decorations belong to the lineup being played only.
+              decor={showWildcard || showSuggestion ? undefined : pickedDecor}
               refreshing={refreshing}
               onRefresh={onRefresh}
             />

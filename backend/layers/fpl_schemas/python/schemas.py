@@ -309,12 +309,22 @@ class EntryHistory(BaseModel):
     points_on_bench: int | None = None
 
 
+class AutomaticSub(BaseModel):
+    """One substitution FPL made for a starter who didn't play. FPL fills
+    these in once the gameweek's matches are done, not during them."""
+
+    element_in: int
+    element_out: int
+
+
 class EntryPicks(BaseModel):
     """Subset of FPL ``/entry/{id}/event/{gw}/picks/`` we cache per (team, gw)."""
 
     active_chip: str | None = None
     picks: list[EntryPick]
     entry_history: EntryHistory
+    # Defaulted so rows cached before it was kept still parse.
+    automatic_subs: list[AutomaticSub] = []
 
 
 class EntryChip(BaseModel):

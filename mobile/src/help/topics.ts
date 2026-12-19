@@ -67,6 +67,36 @@ const GAMEWEEK_BANNER_SECTION: HelpSection = {
   ],
 };
 
+const LIVE_GAMEWEEK_SECTION: HelpSection = {
+  title: 'During a gameweek',
+  intro: 'On the Yours pitch, each player shows what happened in their match.',
+  entries: [
+    {
+      term: 'Icons under a player',
+      meaning:
+        'A ball for each goal, a boot for each assist, a mint shield for a clean sheet, a blue shield for defensive contribution points, and yellow or red cards. A ball ringed mint is a penalty save, ringed coral a penalty miss; a coral ball is an own goal.',
+    },
+    {
+      term: 'Gold dots',
+      meaning:
+        "Bonus points, one dot each. Solid dots are confirmed. Hollow dots are provisional: worked out from the live Bonus Points System, they can change until FPL confirms them about an hour after full time. They're already counted in the player's points and your gameweek score.",
+    },
+    {
+      term: 'Provisional',
+      meaning:
+        "On the score card, how much of your gameweek score is provisional bonus. It's why the score can dip during a match: the bonus moves as the Bonus Points System ranking changes.",
+    },
+    { term: 'Crown', meaning: "Your starting XI's top scorer this gameweek." },
+    { term: 'Blue star', meaning: "In FPL's Dream Team for the gameweek." },
+    { term: 'Mint glow', meaning: 'The player has returned: 5 points or more.' },
+    {
+      term: 'Rank arrow',
+      meaning:
+        'Under your overall rank: how many places you have climbed (green) or dropped (coral) since last gameweek.',
+    },
+  ],
+};
+
 const FIXTURES_SECTION: HelpSection = {
   title: 'Fixtures',
   intro:
@@ -107,7 +137,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: 'pts',
             meaning:
-              'On the Yours pitch, what each player has scored this gameweek, captain bonus included.',
+              'On the Yours pitch, what each player has scored this gameweek, captaincy and provisional bonus included.',
           },
           {
             term: 'Yours / Suggested',
@@ -122,7 +152,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: '↑ / ↓',
             meaning:
-              'On the suggested pitch: ↑ is a bench player the suggestion starts, ↓ is a starter it benches.',
+              'On the suggested pitch: ↑ is a bench player the suggestion starts, ↓ is a starter it benches. On Yours, the same arrows low on a shirt mark an FPL auto-sub, once FPL has made it after the gameweek.',
           },
           {
             term: 'Faded rows',
@@ -130,6 +160,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           },
         ],
       },
+      LIVE_GAMEWEEK_SECTION,
       MATCH_STATUS_SECTION,
       XP_SECTION,
       FIXTURES_SECTION,

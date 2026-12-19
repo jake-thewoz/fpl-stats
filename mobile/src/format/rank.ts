@@ -26,3 +26,23 @@ export function formatInt(n: number | null): string {
   if (n == null) return '—';
   return n.toLocaleString();
 }
+
+export type RankMovement = {
+  direction: 'up' | 'down';
+  /** How many places it moved, always positive. */
+  places: number;
+};
+
+/** How an overall rank moved since last gameweek. A smaller number is
+ *  better, so 1.6M → 1.2M is `up`. Null when either rank is unknown or
+ *  nothing changed. */
+export function rankMovement(
+  current: number | null,
+  previous: number | null,
+): RankMovement | null {
+  if (current == null || previous == null || current === previous) return null;
+  return {
+    direction: current < previous ? 'up' : 'down',
+    places: Math.abs(current - previous),
+  };
+}

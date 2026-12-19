@@ -1,9 +1,16 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { HeroCard } from '../../components/HeroCard';
 import { Text } from '../../components/Text';
 import type { Entry } from '../../api/entry';
-import { formatInt, formatRank } from '../../format/rank';
-import { useThemedStyles } from '../../theme';
+import {
+  formatInt,
+  formatRank,
+  rankMovement,
+  type RankMovement,
+} from '../../format/rank';
+import { useTheme, useThemedStyles } from '../../theme';
 import { makeStyles } from './styles';
 
 // FPL chip identifiers as returned by /entry/.../event/.../picks/ on
@@ -15,21 +22,36 @@ const CHIP_LABELS: Record<string, string> = {
   bboost: 'Bench Boost',
 };
 
+// The movement arrow in the rank pill; a one-off size.
+const ARROW_SIZE = 8;
+
 /**
  * Scoreboard card at the top of a team: team name, any active chip, the
- * gameweek score as the headline, then total, overall rank and GW rank.
+ * gameweek score as the headline (provisional bonus included, and said
+ * so), then total, overall rank with its movement, and GW rank.
  */
 export function Header({
   entry,
   gameweek,
   activeChip,
+  provisionalBonus = 0,
+  previousOverallRank = null,
 }: {
   entry: Entry;
   gameweek: number | null;
   /** FPL chip id active this gameweek, e.g. `'wildcard'`. */
   activeChip?: string | null;
+  /** Bonus the team stands to gain that FPL hasn't confirmed yet. */
+  provisionalBonus?: number;
+  /** Overall rank after last gameweek, for the movement pill. */
+  previousOverallRank?: number | null;
 }) {
   const styles = useThemedStyles(makeStyles);
+  const score =
+    entry.summary_event_points == null
+      ? null
+      : entry.summary_event_points + provisionalBonus;
+  const movement = rankMovement(entry.summary_overall_rank, previousOverallRank);
 
   return (
     <HeroCard style={styles.hero}>
@@ -43,16 +65,25 @@ export function Header({
       </View>
       <View style={styles.heroScoreLine}>
         <View style={styles.heroScore}>
-          <Text style={styles.heroScoreValue}>
-            {formatInt(entry.summary_event_points)}
-          </Text>
-          <Text style={styles.heroScoreUnit}>
-            {gameweek != null ? `GW ${gameweek} pts` : 'pts'}
-          </Text>
+          <Text style={styles.heroScoreValue}>{formatInt(score)}</Text>
+          <View style={styles.heroScoreCaption}>
+            <Text style={styles.heroScoreUnit}>
+              {gameweek != null ? `GW ${gameweek} pts` : 'pts'}
+            </Text>
+            {provisionalBonus > 0 ? (
+              <Text style={styles.heroProvisional}>
+                incl. {provisionalBonus} provisional
+              </Text>
+            ) : null}
+          </View>
         </View>
         <View style={styles.heroStats}>
           <HeroStat label="Total" value={formatInt(entry.summary_overall_points)} />
-          <HeroStat label="Rank" value={formatRank(entry.summary_overall_rank)} />
+          <HeroStat
+            label="Rank"
+            value={formatRank(entry.summary_overall_rank)}
+            trend={movement ? <RankPill movement={movement} /> : null}
+          />
           <HeroStat label="GW rank" value={formatRank(entry.summary_event_rank)} />
         </View>
       </View>
@@ -60,12 +91,44 @@ export function Header({
   );
 }
 
-function HeroStat({ label, value }: { label: string; value: string }) {
+function HeroStat({
+  label,
+  value,
+  trend,
+}: {
+  label: string;
+  value: string;
+  trend?: ReactNode;
+}) {
   const styles = useThemedStyles(makeStyles);
   return (
     <View>
       <Text style={styles.heroStatLabel}>{label}</Text>
       <Text style={styles.heroStatValue}>{value}</Text>
+      {trend}
+    </View>
+  );
+}
+
+/** Green pill with an up arrow for a climb, coral with a down arrow for
+ *  a drop, with how many places it moved since last gameweek. */
+function RankPill({ movement }: { movement: RankMovement }) {
+  const styles = useThemedStyles(makeStyles);
+  const { colors } = useTheme();
+  const up = movement.direction === 'up';
+  const ink = up ? colors.onGood : colors.onBad;
+  return (
+    <View
+      style={[styles.heroRankPill, up ? styles.heroRankPillUp : styles.heroRankPillDown]}
+      accessible
+      accessibilityLabel={`${up ? 'Up' : 'Down'} ${formatInt(movement.places)} places since last gameweek`}
+    >
+      <Svg width={ARROW_SIZE} height={ARROW_SIZE} viewBox="0 0 10 10">
+        <Path d={up ? 'M5 1.5 L8.5 7 H1.5 Z' : 'M5 8.5 L8.5 3 H1.5 Z'} fill={ink} />
+      </Svg>
+      <Text style={[styles.heroRankPillText, { color: ink }]}>
+        {formatRank(movement.places)}
+      </Text>
     </View>
   );
 }

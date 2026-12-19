@@ -8,7 +8,9 @@ import { ErrorView } from '../components/ErrorView';
 import type { FriendTeamScreenProps } from '../navigation/types';
 import { useThemedStyles } from '../theme';
 import { Header, PicksUnavailableNote } from './MyTeam/Header';
-import { lineupFromPicks } from './MyTeam/lineup';
+import { lineupFromPicks, type Lineup } from './MyTeam/lineup';
+import { decorateLineup } from './MyTeam/tileDecor';
+import type { MyTeamData } from '../api/myTeam';
 import { PitchView } from './MyTeam/PitchView';
 import { EMPTY_SQUAD_MESSAGE, gameweekPointsStat, squadRows } from './MyTeam/rows';
 import { makeStyles } from './MyTeam/styles';
@@ -26,7 +28,7 @@ export default function FriendTeamScreen({ route }: Props) {
     () =>
       teamData === undefined
         ? undefined
-        : { team: teamData, lineup: lineupFromPicks(squadRows(teamData.squad)) },
+        : withDecor(teamData, lineupFromPicks(squadRows(teamData.squad))),
     [teamData],
   );
   const { state, refreshing, onRefresh, onRetry } = useQueryState(
@@ -45,18 +47,25 @@ export default function FriendTeamScreen({ route }: Props) {
     );
   }
 
-  const { team, lineup } = state.data;
+  const { team, lineup, decor } = state.data;
   const activeChip = team.picks?.active_chip;
   const hasSquad = lineup.starters.length > 0;
 
   return (
     <View style={styles.container}>
-      <Header entry={team.entry} gameweek={team.gameweek} activeChip={activeChip} />
+      <Header
+        entry={team.entry}
+        gameweek={team.gameweek}
+        activeChip={activeChip}
+        provisionalBonus={team.provisionalBonusPoints}
+        previousOverallRank={team.previousOverallRank}
+      />
       {team.picksError ? <PicksUnavailableNote message={team.picksError} /> : null}
       {hasSquad ? (
         <PitchView
           lineup={lineup}
           getStat={gameweekPointsStat}
+          decor={decor}
           refreshing={refreshing}
           onRefresh={onRefresh}
         />
@@ -67,4 +76,8 @@ export default function FriendTeamScreen({ route }: Props) {
       )}
     </View>
   );
+}
+
+function withDecor(team: MyTeamData, lineup: Lineup) {
+  return { team, lineup, decor: decorateLineup(lineup) };
 }
