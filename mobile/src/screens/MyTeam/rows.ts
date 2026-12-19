@@ -13,11 +13,12 @@ export const EMPTY_SQUAD_MESSAGE = 'No squad data available yet for this gamewee
 type PlayerXp = Pick<PlayerXpRow, 'xp' | 'xp_h3' | 'xp_h5' | 'xp_by_gw'>;
 type KnownPlayerEntry = SquadEntry & { player: NonNullable<SquadEntry['player']> };
 
-/** Pitch tiles show this gameweek's points, captain multiplier included,
- *  matching the GW total in the header. */
+/** Pitch tiles show this gameweek's points, captain multiplier and
+ *  provisional bonus included, matching the GW total in the header. The
+ *  bare number: the tile's place says it's points. */
 export function gameweekPointsStat(slot: LineupSlot): PitchStat {
   const points = slot.row.gwPoints;
-  const text = points == null ? '– pts' : points === 1 ? '1 pt' : `${points} pts`;
+  const text = points == null ? '–' : String(points);
   return { text, value: points, heatCeiling: HEAT_CEILING.playerPoints };
 }
 
@@ -62,6 +63,8 @@ export function poolRows(
     isCaptain: false,
     isViceCaptain: false,
     gwPoints: null,
+    gwStats: null,
+    autoSub: null,
   }));
 }
 
@@ -73,5 +76,22 @@ function toMyTeamRow(s: KnownPlayerEntry, sources: JoinSources): MyTeamRow {
     isCaptain: s.pick.is_captain,
     isViceCaptain: s.pick.is_vice_captain,
     gwPoints: s.gwPoints,
+    gwStats: s.gwStats,
+    autoSub: s.autoSub,
   };
+}
+
+/** The gameweek part of a List-view row's sub-line, most important
+ *  first since the column truncates: points with how much of them is
+ *  provisional bonus, then minutes played, e.g. `['8 pts (2 prov.)',
+ *  "67'"]`. Minutes appear once the player has played. */
+export function gameweekSubline(row: Pick<MyTeamRow, 'gwPoints' | 'gwStats'>): string[] {
+  const parts: string[] = [];
+  const stats = row.gwStats;
+  if (row.gwPoints != null) {
+    const pending = stats?.provisional_bonus ?? 0;
+    parts.push(`${row.gwPoints} pts${pending > 0 ? ` (${pending} prov.)` : ''}`);
+  }
+  if (stats != null && stats.minutes > 0) parts.push(`${stats.minutes}'`);
+  return parts;
 }

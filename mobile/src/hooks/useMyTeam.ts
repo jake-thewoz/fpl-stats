@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { assembleMyTeam, needsPreviousPicks, type MyTeamData } from '../api/myTeam';
+import { assembleMyTeam, type MyTeamData } from '../api/myTeam';
 import {
   entryGameweekQuery,
   entryQuery,
@@ -29,10 +29,13 @@ export type MyTeamQuery = {
 /**
  * The user's squad for the current gameweek, joined with player data and
  * live points. Picks and live points wait on the entry (it names the
- * current gameweek); the previous gameweek's picks are only fetched when
- * Free Hit is active and `freeHitFallback` is on (the default). Pass
- * `null` for no team: every query stays idle.
+ * current gameweek). The previous gameweek's picks are fetched too: for
+ * the rank movement on the score card, and for the squad shown when Free
+ * Hit is active and `freeHitFallback` is on (the default). Pass `null`
+ * for no team: every query stays idle.
  */
+const FIRST_GAMEWEEK = 1;
+
 export function useMyTeam(
   teamId: string | null,
   { freeHitFallback = true }: MyTeamOptions = {},
@@ -54,10 +57,9 @@ export function useMyTeam(
   const previousGameweek = (gameweek ?? NO_GAMEWEEK) - 1;
   const previousPicks = useQuery({
     ...entryGameweekQuery(teamId ?? NO_TEAM_ID, previousGameweek),
-    enabled:
-      freeHitFallback &&
-      hasGameweek &&
-      needsPreviousPicks(picks.data, gameweek ?? NO_GAMEWEEK),
+    // Always wanted for the rank movement on the score card; the Free
+    // Hit fallback reads the same response.
+    enabled: hasGameweek && previousGameweek >= FIRST_GAMEWEEK,
   });
 
   const data = useMemo(
@@ -68,6 +70,7 @@ export function useMyTeam(
         picks,
         live,
         previousPicks: freeHitFallback ? previousPicks : null,
+        previousGameweek: previousPicks,
       }),
     // Each result object is new every render; its data and error are
     // what the assembly actually reads.

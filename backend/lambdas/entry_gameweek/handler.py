@@ -167,10 +167,18 @@ def _build_response_body(
             "event_transfers": history.get("event_transfers"),
             "event_transfers_cost": history.get("event_transfers_cost"),
             "points_on_bench": history.get("points_on_bench"),
+            # This gameweek's rank, and the overall rank after it: live
+            # for the current gameweek, final for a past one.
+            "rank": history.get("rank"),
+            "overall_rank": history.get("overall_rank"),
             "active_chip": data.get("active_chip"),
             "captain": captain,
             "vice_captain": vice_captain,
             "squad": picks,
+            "automatic_subs": [
+                {"element_in": s["element_in"], "element_out": s["element_out"]}
+                for s in data.get("automatic_subs") or []
+            ],
         },
         "fetched_at": fetched_at,
         "cache": cache,

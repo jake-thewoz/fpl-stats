@@ -77,7 +77,11 @@ export type Colors = {
   pitch: string;
   pitchStripe: string;
   pitchLine: string;
+  /** Glass name plate under a pitch shirt, and the event strip below it:
+   *  translucent so the mown stripes show through. */
   pitchTile: string;
+  /** Hairline edge that lifts the glass plate off the grass. */
+  pitchTileEdge: string;
   /** Edge around club shirts, so white and pale kits stay visible on
    *  light surfaces and dark kits on dark ones. */
   kitOutline: string;
@@ -133,7 +137,8 @@ export const lightColors: Colors = {
   pitch: '#2f9a62',
   pitchStripe: '#35a56a',
   pitchLine: 'rgba(255, 255, 255, 0.5)',
-  pitchTile: '#1a1020',
+  pitchTile: 'rgba(20, 12, 28, 0.72)',
+  pitchTileEdge: 'rgba(255, 255, 255, 0.14)',
   kitOutline: 'rgba(26, 16, 32, 0.45)',
 };
 
@@ -166,6 +171,7 @@ export const darkColors: Colors = {
   pitch: '#1f6b45',
   pitchStripe: '#237550',
   pitchLine: 'rgba(255, 255, 255, 0.35)',
-  pitchTile: '#1a1022',
+  pitchTile: 'rgba(16, 9, 24, 0.78)',
+  pitchTileEdge: 'rgba(255, 255, 255, 0.14)',
   kitOutline: 'rgba(255, 255, 255, 0.55)',
 };

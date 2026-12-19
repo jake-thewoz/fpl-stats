@@ -14,6 +14,10 @@ TTL is enforced two ways:
   the table from growing unbounded. Existing cached items without ``ttl``
   (e.g. bootstrap, fixtures) are unaffected.
 
+The TTL follows the match window: short while a match is live, when the
+entry's gameweek points and live rank move, and otherwise the normal TTL
+capped at the next kickoff.
+
 Schema-version mismatches are treated as a cache miss — we re-fetch rather
 than 503'ing, because unlike the pre-warmed readers we can always recover
 from FPL directly.
@@ -24,6 +28,7 @@ import json
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -31,6 +36,7 @@ import boto3
 import requests
 
 from fpl_session import make_fpl_session
+from match_window import live_aware_expiry
 
 from schemas import SCHEMA_VERSION, Entry
 
@@ -40,6 +46,9 @@ log.setLevel(logging.INFO)
 FPL_BASE_URL = "https://fantasy.premierleague.com/api"
 HTTP_TIMEOUT_SECONDS = 10
 DEFAULT_TTL_SECONDS = 1800  # 30 min
+# While a match is live the entry's gameweek points and live rank move
+# every minute, so the cache holds them only briefly.
+DEFAULT_LIVE_TTL_SECONDS = 60
 
 
 class EntryNotFound(Exception):
@@ -100,21 +109,28 @@ def _is_fresh(item: dict[str, Any]) -> bool:
     return time.time() < deadline
 
 
-def _ttl_seconds() -> int:
-    raw = os.environ.get("ENTRY_TTL_SECONDS")
+def _env_seconds(name: str, default: int) -> int:
+    raw = os.environ.get(name)
     if raw is None:
-        return DEFAULT_TTL_SECONDS
+        return default
     try:
         value = int(raw)
     except ValueError:
-        return DEFAULT_TTL_SECONDS
-    return value if value > 0 else DEFAULT_TTL_SECONDS
+        return default
+    return value if value > 0 else default
+
+
+def _ttl_seconds() -> int:
+    return _env_seconds("ENTRY_TTL_SECONDS", DEFAULT_TTL_SECONDS)
+
+
+def _live_ttl_seconds() -> int:
+    return _env_seconds("ENTRY_LIVE_TTL_SECONDS", DEFAULT_LIVE_TTL_SECONDS)
 
 
 def _put_cache(
-    table: Any, team_id: int, entry: Entry, now: float, ttl_seconds: int,
+    table: Any, team_id: int, entry: Entry, now: float, expires_at: int,
 ) -> int:
-    expires_at = int(now) + ttl_seconds
     table.put_item(
         Item={
             **_cache_key(team_id),
@@ -157,7 +173,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     entry = Entry.model_validate(raw)
     now = time.time()
-    _put_cache(table, team_id, entry, now, _ttl_seconds())
+    expires_at = live_aware_expiry(
+        table,
+        datetime.fromtimestamp(now, tz=timezone.utc),
+        _ttl_seconds(),
+        _live_ttl_seconds(),
+    )
+    _put_cache(table, team_id, entry, now, expires_at)
 
     return _response(200, {
         "schema_version": SCHEMA_VERSION,

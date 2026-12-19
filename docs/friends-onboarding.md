@@ -25,7 +25,7 @@ Tap the **?** at the top of any tab for a plain-English explanation of what's on
 - **No FPL login.** I never see your password. The app only uses FPL's public data for your team ID, so anything that needs a login (unconfirmed transfers, chips you haven't played yet) won't show up. That's also why the free-transfer count can be off until FPL publishes your transfers; you can correct it on the Transfers tab.
 - **Chip detection is best-effort.** If you've played Free Hit, My Team shows a banner because the squad you see that week isn't your "real" one.
 - **xP is a model, not a prophecy.** It uses fixtures, minutes, underlying stats (xG, xA, defensive contributions) and a few custom signals. It disagrees with the official site sometimes, on purpose. It updates overnight, and moves on to the next gameweek as soon as a deadline passes.
-- **Live points lag.** During matches, points and minutes refresh from FPL roughly every 30 minutes, not in real time.
+- **Live points lag a little.** During matches, points and minutes refresh from FPL about once a minute, not instantly. Bonus shows as provisional (from FPL's Bonus Points System) until FPL confirms it, about an hour after full time.
 - **Rough edges.** It's a side project. Things will break. Tell me when they do.
 
 ## Sending feedback

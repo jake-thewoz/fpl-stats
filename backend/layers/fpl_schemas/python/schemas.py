@@ -309,12 +309,22 @@ class EntryHistory(BaseModel):
     points_on_bench: int | None = None
 
 
+class AutomaticSub(BaseModel):
+    """One substitution FPL made for a starter who didn't play. FPL fills
+    these in once the gameweek's matches are done, not during them."""
+
+    element_in: int
+    element_out: int
+
+
 class EntryPicks(BaseModel):
     """Subset of FPL ``/entry/{id}/event/{gw}/picks/`` we cache per (team, gw)."""
 
     active_chip: str | None = None
     picks: list[EntryPick]
     entry_history: EntryHistory
+    # Defaulted so rows cached before it was kept still parse.
+    automatic_subs: list[AutomaticSub] = []
 
 
 class EntryChip(BaseModel):
@@ -344,13 +354,35 @@ class EntryFullHistory(BaseModel):
 
 
 class GameweekLiveElement(BaseModel):
-    """Per-player live stats for a gameweek — what we keep is tight on
-    purpose: id, points, minutes. Any future needs (bonus, goals, xG join
-    targets) can be added as optional fields without a schema bump."""
+    """Per-player live stats for a gameweek: points, minutes and the match
+    events My Team draws under each player. Everything past ``minutes`` has
+    a default, so rows cached before a field existed still parse and new
+    fields need no schema bump."""
 
     id: int
     total_points: int
     minutes: int
+    goals_scored: int = 0
+    assists: int = 0
+    clean_sheets: int = 0
+    goals_conceded: int = 0
+    own_goals: int = 0
+    penalties_saved: int = 0
+    penalties_missed: int = 0
+    yellow_cards: int = 0
+    red_cards: int = 0
+    saves: int = 0
+    # Confirmed bonus, already inside ``total_points``.
+    bonus: int = 0
+    bps: int = 0
+    # Points from defensive contributions (CBIT/CBIRT), read from FPL's
+    # per-fixture ``explain``, so the client needn't know the thresholds.
+    defensive_contribution_points: int = 0
+    in_dreamteam: bool = False
+    # Bonus a player is in line for from BPS in fixtures whose bonus FPL
+    # hasn't added yet: NOT inside ``total_points``. 0 once it's confirmed;
+    # None when the fixtures couldn't be read to work it out.
+    provisional_bonus: int | None = None
 
 
 class GameweekLive(BaseModel):

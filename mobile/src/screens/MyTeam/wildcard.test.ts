@@ -45,6 +45,8 @@ function row(
     isCaptain: false,
     isViceCaptain: false,
     gwPoints: null,
+    autoSub: null,
+    gwStats: null,
   } as unknown as MyTeamRow;
 }
 

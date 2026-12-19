@@ -34,7 +34,7 @@ GW = 30
 
 RAW_PICKS = {
     "active_chip": None,
-    "automatic_subs": [],  # extra field pydantic will ignore
+    "automatic_subs": [],
     "entry_history": {
         "event": GW,
         "points": 65,
@@ -142,6 +142,9 @@ def test_miss_fetches_and_caches(mock_table, patch_fetch, frozen_time):
     assert entry["captain"] == 100  # i==0 of the 11 starters
     assert entry["vice_captain"] == 101  # i==1
     assert len(entry["squad"]) == 15
+    assert entry["rank"] == 120_000
+    assert entry["overall_rank"] == 210_000
+    assert entry["automatic_subs"] == []
 
     patch_fetch.assert_called_once_with(patch_fetch.call_args.args[0], TEAM_ID, GW)
     mock_table.put_item.assert_called_once()
@@ -334,3 +337,19 @@ def test_squad_with_no_captain_flag_returns_null_captain(
     assert result["statusCode"] == 200
     assert body["entry"]["captain"] is None
     assert body["entry"]["vice_captain"] is None
+
+
+def test_automatic_subs_pass_through(mock_table, patch_fetch, frozen_time):
+    mock_table.get_item.return_value = {}
+    patch_fetch.return_value = {
+        **RAW_PICKS,
+        "automatic_subs": [
+            {"entry": TEAM_ID, "element_in": 112, "element_out": 105, "event": GW},
+        ],
+    }
+
+    body = json.loads(lambda_handler(_event(), None)["body"])
+
+    assert body["entry"]["automatic_subs"] == [{"element_in": 112, "element_out": 105}]
+    cached = mock_table.put_item.call_args.kwargs["Item"]["data"]
+    assert cached["automatic_subs"] == [{"element_in": 112, "element_out": 105}]

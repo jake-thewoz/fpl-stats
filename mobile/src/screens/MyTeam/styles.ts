@@ -12,11 +12,16 @@ const CAPS_LETTER_SPACING = 0.6;
 const ARMBAND_SIZE = 16;
 const ARMBAND_RING_WIDTH = 1.5;
 const ARMBAND_FONT_SIZE = 9;
-// Penalty-box outline at the top of the pitch, partly hidden above the edge.
-const PENALTY_BOX_WIDTH = 120;
-const PENALTY_BOX_HEIGHT = 76;
-const PENALTY_BOX_HIDDEN_HEIGHT = 38;
-const PITCH_LINE_WIDTH = 1.5;
+// Bonus pips under a tile: three fit beside the event icons.
+const PIP_SIZE = 6;
+const PIP_STROKE = 1.5;
+// Halo behind a shirt that returned; wider than the 30px shirt so it
+// shows round the edges.
+const GLOW_SIZE = 36;
+const GLOW_OPACITY = 0.4;
+const GLOW_SHADOW_RADIUS = 8;
+// Tile sitting out after an auto-sub: present but clearly not counting.
+const SUBBED_OFF_OPACITY = 0.55;
 // Keeps the pitch from stretching into a letterbox on wide web layouts.
 const PITCH_MAX_WIDTH = 520;
 
@@ -75,12 +80,30 @@ export const makeStyles = (colors: Colors) =>
       lineHeight: fontSize.heroScore,
       color: colors.onHero,
     },
+    heroScoreCaption: { paddingBottom: spacing.xs },
+    // Amber reads on the grape hero and ties to the gold bonus pips.
+    heroProvisional: {
+      fontSize: fontSize.xs,
+      fontWeight: '600',
+      color: colors.warning,
+    },
+    heroRankPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      gap: spacing.hairline,
+      marginTop: spacing.hairline,
+      paddingHorizontal: spacing.xs,
+      borderRadius: radius.md,
+    },
+    heroRankPillUp: { backgroundColor: colors.good },
+    heroRankPillDown: { backgroundColor: colors.bad },
+    heroRankPillText: { ...fontRole.numeric, fontSize: fontSize.xs, fontWeight: '700' },
     heroScoreUnit: {
       fontSize: fontSize.sm,
       fontWeight: '600',
       color: colors.onHero,
       opacity: HERO_SECONDARY_OPACITY,
-      paddingBottom: spacing.xs,
     },
     heroStats: { flexDirection: 'row', gap: spacing.lg },
     heroStatLabel: {
@@ -152,22 +175,12 @@ export const makeStyles = (colors: Colors) =>
       maxWidth: PITCH_MAX_WIDTH,
       alignSelf: 'center',
     },
+    // PitchMarkings paints the grass once measured; the base colour
+    // covers the first frame.
     pitch: {
       borderRadius: radius.lg,
       overflow: 'hidden',
-    },
-    // The top of the goalkeeper's penalty box, peeking in from the edge.
-    penaltyBox: {
-      position: 'absolute',
-      top: -PENALTY_BOX_HIDDEN_HEIGHT,
-      alignSelf: 'center',
-      width: PENALTY_BOX_WIDTH,
-      height: PENALTY_BOX_HEIGHT,
-      zIndex: 1,
-      borderWidth: PITCH_LINE_WIDTH,
-      borderColor: colors.pitchLine,
-      borderBottomLeftRadius: radius.md,
-      borderBottomRightRadius: radius.md,
+      backgroundColor: colors.pitch,
     },
     formationLabel: {
       position: 'absolute',
@@ -215,7 +228,7 @@ export const makeStyles = (colors: Colors) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    // Captain / vice: a small grape disc on the shirt's shoulder, ringed
+    // Captain / vice: a gold armband disc on the shirt's shoulder, ringed
     // in whatever it sits on so it reads as a separate badge.
     armband: {
       position: 'absolute',
@@ -226,8 +239,8 @@ export const makeStyles = (colors: Colors) =>
       borderRadius: ARMBAND_SIZE / 2,
       borderWidth: ARMBAND_RING_WIDTH,
       overflow: 'hidden',
-      backgroundColor: colors.accent,
-      color: colors.onAccent,
+      backgroundColor: colors.warning,
+      color: colors.onWarning,
       fontSize: ARMBAND_FONT_SIZE,
       lineHeight: ARMBAND_SIZE - ARMBAND_RING_WIDTH * 2,
       fontWeight: '800',
@@ -250,6 +263,46 @@ export const makeStyles = (colors: Colors) =>
     },
     changeMarkerIn: { backgroundColor: colors.good, color: colors.onGood },
     changeMarkerOut: { backgroundColor: colors.bad, color: colors.onBad },
+    // An FPL auto-sub: the same marker, low on the shirt so it doesn't
+    // clash with the Dream Team star.
+    autoSubMarker: { top: undefined, bottom: 0 },
+    tileSubbedOff: { opacity: SUBBED_OFF_OPACITY },
+    // Returned (5+ pts): a mint halo behind the shirt. The shadow adds a
+    // soft edge where the platform draws coloured shadows (iOS, web).
+    tileGlow: {
+      position: 'absolute',
+      width: GLOW_SIZE,
+      height: GLOW_SIZE,
+      borderRadius: GLOW_SIZE / 2,
+      backgroundColor: colors.good,
+      opacity: GLOW_OPACITY,
+      shadowColor: colors.good,
+      shadowOpacity: 1,
+      shadowRadius: GLOW_SHADOW_RADIUS,
+      shadowOffset: { width: 0, height: 0 },
+    },
+    // Top scorer's crown, centred above the shirt.
+    tileCrown: { position: 'absolute', top: -spacing.md, alignSelf: 'center' },
+    // Dream Team star, on the shoulder opposite the armband.
+    tileStar: { position: 'absolute', top: 0, left: 0 },
+    tileEvents: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.hairline,
+      marginTop: spacing.hairline,
+      paddingHorizontal: spacing.xs,
+      paddingVertical: spacing.hairline,
+      borderRadius: radius.md,
+      backgroundColor: colors.pitchTile,
+    },
+    tilePips: {
+      flexDirection: 'row',
+      gap: spacing.hairline,
+      marginLeft: spacing.hairline,
+    },
+    tilePip: { width: PIP_SIZE, height: PIP_SIZE, borderRadius: PIP_SIZE / 2 },
+    tilePipConfirmed: { backgroundColor: colors.warning },
+    tilePipProvisional: { borderWidth: PIP_STROKE, borderColor: colors.warning },
 
     lineupControls: {
       paddingHorizontal: spacing.lg,
@@ -286,7 +339,14 @@ export const makeStyles = (colors: Colors) =>
       fontSize: fontSize.sm,
       fontWeight: '700',
     },
-    tileNameOnPitch: { backgroundColor: colors.pitchTile, color: colors.onHero },
+    // Glass plate: translucent over the stripes, with a hairline edge.
+    tileNameOnPitch: {
+      backgroundColor: colors.pitchTile,
+      color: colors.onHero,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: 0,
+      borderColor: colors.pitchTileEdge,
+    },
     tileNameOnBench: { backgroundColor: colors.surfaceRaised, color: colors.textPrimary },
     // Background and text come from the heat scale when the stat has one.
     tileStat: {

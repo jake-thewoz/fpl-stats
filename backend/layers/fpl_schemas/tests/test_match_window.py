@@ -152,3 +152,44 @@ def test_get_match_window_raises_when_cache_empty():
 
     with pytest.raises(FixturesCacheMissing):
         get_match_window(table, now=NOW)
+
+
+# --- cache_expiry / live_aware_expiry -------------------------------------
+
+from match_window import MatchWindow, cache_expiry, live_aware_expiry  # noqa: E402
+
+NOW_TS = int(NOW.timestamp())
+
+
+def test_cache_expiry_live_uses_short_ttl():
+    window = MatchWindow(is_live=True, next_kickoff=NOW + timedelta(minutes=10))
+    assert cache_expiry(window, NOW, 1800, 60) == NOW_TS + 60
+
+
+def test_cache_expiry_idle_without_upcoming_kickoff_uses_idle_ttl():
+    window = MatchWindow(is_live=False, next_kickoff=None)
+    assert cache_expiry(window, NOW, 1800, 60) == NOW_TS + 1800
+
+
+def test_cache_expiry_idle_is_capped_at_next_kickoff():
+    window = MatchWindow(is_live=False, next_kickoff=NOW + timedelta(minutes=5))
+    assert cache_expiry(window, NOW, 1800, 60) == NOW_TS + 300
+
+
+def test_cache_expiry_idle_kickoff_beyond_ttl_keeps_idle_ttl():
+    window = MatchWindow(is_live=False, next_kickoff=NOW + timedelta(hours=3))
+    assert cache_expiry(window, NOW, 1800, 60) == NOW_TS + 1800
+
+
+def test_live_aware_expiry_reads_fixtures_from_table():
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {"data": [
+        _fx(1, NOW - timedelta(minutes=30)).model_dump(),
+    ]}}
+    assert live_aware_expiry(table, NOW, 1800, 60) == NOW_TS + 60
+
+
+def test_live_aware_expiry_without_fixtures_falls_back_to_idle_ttl():
+    table = MagicMock()
+    table.get_item.return_value = {}
+    assert live_aware_expiry(table, NOW, 1800, 60) == NOW_TS + 1800

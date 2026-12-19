@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 import pytest
 
@@ -73,9 +73,30 @@ def _event(gw: str | None = str(GW)) -> dict:
     return {"pathParameters": {"gw": gw}}
 
 
+FIXTURES_PK = "fpl#fixtures"
+
+
+def _slim(elements: list[dict]) -> list[dict]:
+    """Just id + points + minutes, for tests about the cache, not stats."""
+    return [
+        {k: el[k] for k in ("id", "total_points", "minutes")} for el in elements
+    ]
+
+
 @pytest.fixture
 def mock_table():
+    """Tests set ``get_item.return_value`` for the live cache row; the
+    cached-fixtures row lives in ``table.fixtures_item`` (None: absent)."""
     table = MagicMock()
+    table.fixtures_item = None
+
+    def get_item(Key):
+        if Key["pk"] == FIXTURES_PK:
+            item = table.fixtures_item
+            return {} if item is None else {"Item": item}
+        return DEFAULT
+
+    table.get_item.side_effect = get_item
     resource = MagicMock()
     resource.Table.return_value = table
     with patch.object(handler.boto3, "resource", return_value=resource):
@@ -85,6 +106,12 @@ def mock_table():
 @pytest.fixture
 def patch_fetch():
     with patch.object(handler, "_fetch_live") as m:
+        yield m
+
+
+@pytest.fixture(autouse=True)
+def patch_fixtures():
+    with patch.object(handler, "_fetch_fixtures", return_value=[]) as m:
         yield m
 
 
@@ -121,8 +148,7 @@ def test_miss_fetches_flattens_and_caches(mock_table, patch_fetch, frozen_time):
     assert body["gameweek"] == GW
     assert body["schema_version"] == SCHEMA_VERSION
 
-    # Flattened shape — id + total_points + minutes only; no nested stats.
-    assert body["elements"] == [
+    assert _slim(body["elements"]) == [
         {"id": 100, "total_points": 6, "minutes": 90},
         {"id": 101, "total_points": 2, "minutes": 60},
         {"id": 102, "total_points": 0, "minutes": 0},
@@ -137,7 +163,7 @@ def test_miss_fetches_flattens_and_caches(mock_table, patch_fetch, frozen_time):
     assert item["expires_at"] == int(frozen_time) + handler.DEFAULT_TTL_SECONDS
     assert item["ttl"] == item["expires_at"]
     # Cached `data` is the flat shape too.
-    assert item["data"]["elements"][0] == {
+    assert _slim(item["data"]["elements"])[0] == {
         "id": 100, "total_points": 6, "minutes": 90,
     }
 
@@ -266,7 +292,7 @@ def test_missing_stats_dict_flattens_to_zeros(mock_table, patch_fetch, frozen_ti
 
     assert result["statusCode"] == 200
     body = json.loads(result["body"])
-    assert body["elements"] == [{"id": 200, "total_points": 0, "minutes": 0}]
+    assert _slim(body["elements"]) == [{"id": 200, "total_points": 0, "minutes": 0}]
 
 
 def test_null_stats_values_flatten_to_zeros(mock_table, patch_fetch, frozen_time):
@@ -281,7 +307,7 @@ def test_null_stats_values_flatten_to_zeros(mock_table, patch_fetch, frozen_time
 
     assert result["statusCode"] == 200
     body = json.loads(result["body"])
-    assert body["elements"] == [{"id": 201, "total_points": 0, "minutes": 0}]
+    assert _slim(body["elements"]) == [{"id": 201, "total_points": 0, "minutes": 0}]
 
 
 # ---- Env-var TTL -------------------------------------------------------------
@@ -309,3 +335,181 @@ def test_invalid_env_var_falls_back_to_default(
 
     item = mock_table.put_item.call_args.kwargs["Item"]
     assert item["expires_at"] == int(frozen_time) + handler.DEFAULT_TTL_SECONDS
+
+
+# ---- Match events ------------------------------------------------------------
+
+
+def test_miss_keeps_match_event_stats(mock_table, patch_fetch, frozen_time):
+    mock_table.get_item.return_value = {}
+    patch_fetch.return_value = {"elements": [{
+        "id": 300,
+        "stats": {
+            "minutes": 90, "total_points": 15, "goals_scored": 2,
+            "assists": 1, "clean_sheets": 1, "yellow_cards": 1,
+            "bonus": 3, "bps": 45, "in_dreamteam": True,
+        },
+        "explain": [{"fixture": 7, "stats": [
+            {"identifier": "minutes", "points": 2, "value": 90},
+            {"identifier": "defensive_contribution", "points": 2, "value": 12},
+        ]}],
+    }]}
+
+    body = json.loads(lambda_handler(_event(), None)["body"])
+
+    el = body["elements"][0]
+    assert el["goals_scored"] == 2
+    assert el["assists"] == 1
+    assert el["clean_sheets"] == 1
+    assert el["yellow_cards"] == 1
+    assert el["red_cards"] == 0
+    assert el["bonus"] == 3
+    assert el["bps"] == 45
+    assert el["in_dreamteam"] is True
+    assert el["defensive_contribution_points"] == 2
+    assert el["provisional_bonus"] == 0
+
+
+def test_hit_on_row_cached_before_new_fields_fills_defaults(
+    mock_table, patch_fetch, frozen_time,
+):
+    mock_table.get_item.return_value = {
+        "Item": _cached_item(expires_at=frozen_time + 60),
+    }
+
+    body = json.loads(lambda_handler(_event(), None)["body"])
+
+    el = body["elements"][0]
+    assert el["goals_scored"] == 0
+    assert el["in_dreamteam"] is False
+    assert el["provisional_bonus"] is None
+
+
+# ---- Provisional bonus -------------------------------------------------------
+
+
+def _bps_fixture(
+    bps: dict[int, int], *, started: bool = True, confirmed: bool = False,
+) -> dict:
+    rows = [{"value": v, "element": e} for e, v in bps.items()]
+    stats = [{"identifier": "bps", "h": rows, "a": []}]
+    if confirmed:
+        stats.append({"identifier": "bonus", "h": [{"value": 3, "element": 1}], "a": []})
+    return {"id": 1, "started": started, "stats": stats}
+
+
+@pytest.mark.parametrize("label, bps, expected", [
+    ("plain top three", {1: 40, 2: 30, 3: 20, 4: 10}, {1: 3, 2: 2, 3: 1}),
+    ("tie for first", {1: 40, 2: 40, 3: 30, 4: 20}, {1: 3, 2: 3, 3: 1}),
+    ("tie for second", {1: 40, 2: 30, 3: 30, 4: 20}, {1: 3, 2: 2, 3: 2}),
+    ("tie for third", {1: 40, 2: 30, 3: 20, 4: 20, 5: 10}, {1: 3, 2: 2, 3: 1, 4: 1}),
+    ("three tied for first", {1: 40, 2: 40, 3: 40, 4: 30}, {1: 3, 2: 3, 3: 3}),
+])
+def test_provisional_bonus_ranks_bps_with_ties(label, bps, expected):
+    assert handler.provisional_bonus([_bps_fixture(bps)]) == expected
+
+
+def test_provisional_bonus_uses_both_sides():
+    fixture = {"id": 1, "started": True, "stats": [{
+        "identifier": "bps",
+        "h": [{"value": 20, "element": 1}],
+        "a": [{"value": 30, "element": 2}, {"value": 10, "element": 3}],
+    }]}
+    assert handler.provisional_bonus([fixture]) == {2: 3, 1: 2, 3: 1}
+
+
+def test_provisional_bonus_skips_unstarted_and_confirmed_fixtures():
+    fixtures = [
+        _bps_fixture({1: 40}, started=False),
+        _bps_fixture({2: 40}, confirmed=True),
+    ]
+    assert handler.provisional_bonus(fixtures) == {}
+
+
+def test_provisional_bonus_sums_a_double_gameweek():
+    fixtures = [_bps_fixture({1: 40, 2: 30}), _bps_fixture({1: 25, 3: 30})]
+    assert handler.provisional_bonus(fixtures) == {1: 5, 2: 2, 3: 3}
+
+
+def test_miss_folds_provisional_bonus_into_elements(
+    mock_table, patch_fetch, patch_fixtures, frozen_time,
+):
+    mock_table.get_item.return_value = {}
+    patch_fetch.return_value = RAW_LIVE
+    patch_fixtures.return_value = [_bps_fixture({100: 30, 101: 20})]
+
+    body = json.loads(lambda_handler(_event(), None)["body"])
+
+    by_id = {el["id"]: el for el in body["elements"]}
+    assert by_id[100]["provisional_bonus"] == 3
+    assert by_id[101]["provisional_bonus"] == 2
+    assert by_id[102]["provisional_bonus"] == 0
+    # Provisional bonus is reported, not added to points.
+    assert by_id[100]["total_points"] == 6
+
+
+def test_fixtures_failure_still_serves_points(
+    mock_table, patch_fetch, patch_fixtures, frozen_time,
+):
+    import requests as _requests
+    mock_table.get_item.return_value = {}
+    patch_fetch.return_value = RAW_LIVE
+    patch_fixtures.side_effect = _requests.ConnectionError("boom")
+
+    result = lambda_handler(_event(), None)
+
+    assert result["statusCode"] == 200
+    body = json.loads(result["body"])
+    assert all(el["provisional_bonus"] is None for el in body["elements"])
+    assert body["elements"][0]["total_points"] == 6
+
+
+# ---- Match-window expiry -----------------------------------------------------
+
+
+def _iso(ts: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _fixtures_item(kickoff_ts: float) -> dict:
+    return {"data": [{
+        "id": 1, "kickoff_time": _iso(kickoff_ts), "team_h": 1, "team_a": 2,
+        "finished": False,
+    }]}
+
+
+def test_live_match_uses_short_ttl(mock_table, patch_fetch, frozen_time):
+    mock_table.get_item.return_value = {}
+    mock_table.fixtures_item = _fixtures_item(frozen_time - 1800)
+    patch_fetch.return_value = RAW_LIVE
+
+    lambda_handler(_event(), None)
+
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["expires_at"] == int(frozen_time) + handler.DEFAULT_LIVE_TTL_SECONDS
+
+
+def test_live_ttl_env_var_is_respected(
+    mock_table, patch_fetch, frozen_time, monkeypatch,
+):
+    monkeypatch.setenv("GAMEWEEK_LIVE_LIVE_TTL_SECONDS", "30")
+    mock_table.get_item.return_value = {}
+    mock_table.fixtures_item = _fixtures_item(frozen_time - 1800)
+    patch_fetch.return_value = RAW_LIVE
+
+    lambda_handler(_event(), None)
+
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["expires_at"] == int(frozen_time) + 30
+
+
+def test_expiry_is_capped_at_next_kickoff(mock_table, patch_fetch, frozen_time):
+    mock_table.get_item.return_value = {}
+    mock_table.fixtures_item = _fixtures_item(frozen_time + 300)
+    patch_fetch.return_value = RAW_LIVE
+
+    lambda_handler(_event(), None)
+
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["expires_at"] == int(frozen_time) + 300
