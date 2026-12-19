@@ -16,10 +16,18 @@ export type ChipWindow = {
   used_event: number | null;
 };
 
+export type GameweekDeadline = { event: number; deadline_time: string };
+export type GameweekPoints = { event: number; points: number };
+
 export type EntryChipsResponse = {
   schema_version: number;
   team_id: number;
   windows: ChipWindow[];
+  /** Every gameweek this season, in order. */
+  gameweeks: GameweekDeadline[];
+  /** The team's score in each gameweek it has played, the live one
+   *  included, in order. */
+  points: GameweekPoints[];
   fetched_at: number | null;
   cache: 'hit' | 'miss' | 'stale';
 };

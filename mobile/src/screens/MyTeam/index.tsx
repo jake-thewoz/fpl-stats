@@ -56,7 +56,13 @@ import { FreeHitBanner, Header, PicksUnavailableNote } from './Header';
 import { lineupFromPicks, type LineupSlot, type PitchStat } from './lineup';
 import { LineupControls, type LineupSource } from './LineupControls';
 import { MyTeamNameCell } from './NameCell';
-import { EMPTY_SQUAD_MESSAGE, gameweekPointsStat, poolRows, squadRows } from './rows';
+import {
+  EMPTY_SQUAD_MESSAGE,
+  gameweekPointsStat,
+  poolRows,
+  squadBudget,
+  squadRows,
+} from './rows';
 import { PitchView } from './PitchView';
 import { decorateLineup } from './tileDecor';
 import { makeStyles } from './styles';
@@ -177,11 +183,7 @@ function MyTeamContent({ teamId }: { teamId: string }) {
   // null until the user nudges it: follows the squad's value + bank.
   const [budgetOverride, setBudgetOverride] = useState<number | null>(null);
   const bank = data?.myTeam.entry.last_deadline_bank ?? null;
-  const defaultBudget = useMemo(
-    () =>
-      Math.round(rows.reduce((sum, row) => sum + row.price * 10, 0) + (bank ?? 0)) / 10,
-    [rows, bank],
-  );
+  const defaultBudget = useMemo(() => squadBudget(rows, bank), [rows, bank]);
   const budget = budgetOverride ?? defaultBudget;
   const playersPool = playersPoolQuery.data?.players;
   const wildcard = useMemo(() => {

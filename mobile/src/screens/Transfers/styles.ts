@@ -32,6 +32,11 @@ export const makeStyles = (colors: Colors) =>
       flex: 1,
       backgroundColor: colors.background,
     },
+    // Transfers | Chips, above whichever the user picked.
+    segmentBar: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+    },
     listContent: {
       padding: spacing.lg,
       paddingTop: spacing.xs,

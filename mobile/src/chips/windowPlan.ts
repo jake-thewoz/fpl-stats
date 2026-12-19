@@ -7,6 +7,10 @@ export type WeeklyChip = Exclude<ChipName, 'wildcard'>;
 export const WEEKLY_CHIPS: readonly WeeklyChip[] = ['freehit', 'bboost', '3xc'];
 const WILDCARD: ChipName = 'wildcard';
 
+export function isWeeklyChip(chip: ChipName): chip is WeeklyChip {
+  return chip !== WILDCARD;
+}
+
 export function chipGain(values: GameweekChipValues, chip: WeeklyChip): number | null {
   switch (chip) {
     case 'freehit':

@@ -241,7 +241,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
     ],
   },
   transfers: {
-    title: 'Transfers',
+    title: 'Plan',
     sections: [
       {
         title: 'What this shows',
@@ -319,6 +319,28 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: 'Position',
             meaning: 'Only suggest swaps in the positions you tick.',
+          },
+        ],
+      },
+      {
+        title: 'Chips',
+        intro:
+          'Switch to Chips at the top. Points are what each chip is expected to add for your current squad, with no transfers.',
+        entries: [
+          {
+            term: 'Best bets',
+            meaning:
+              'Every chip you can still play, on the week it should add most, one chip a week as FPL allows. The outlined card is the next deadline. The pill says how many weeks you have to spare before the chips expire.',
+          },
+          {
+            term: 'Extra points by week',
+            meaning:
+              'What each chip would add in each gameweek. Green is the plan; the crown marks each chip’s best week. Bench boost adds your bench, triple captain your captain once more, and free hit the gap between your XI and the best squad your budget can buy for that week.',
+          },
+          {
+            term: 'Your season',
+            meaning:
+              'One tile per gameweek with your score, deeper for bigger weeks. Chip weeks are outlined with the chip’s mark; planned chips are dashed in gold.',
           },
         ],
       },

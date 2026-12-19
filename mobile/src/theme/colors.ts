@@ -85,6 +85,16 @@ export type Colors = {
   /** Edge around club shirts, so white and pale kits stay visible on
    *  light surfaces and dark kits on dark ones. */
   kitOutline: string;
+  /** Chip marks (Plan tab): the lit tile behind a mark, top → bottom,
+   *  and its edge. */
+  chipTile: readonly [string, string];
+  chipTileEdge: string;
+  /** Line gradients, top → bottom, one app hue per chip: mint bench
+   *  boost, sky free hit, grape wildcard. Muted is a chip not open yet. */
+  chipInk: Record<'bench' | 'freeHit' | 'wildcard' | 'muted', readonly [string, string]>;
+  /** The triple captain's gold armband, top → bottom. Its "3C" uses
+   *  `onWarning`. */
+  armband: readonly [string, string];
 };
 
 const WHITE = '#ffffff';
@@ -102,6 +112,7 @@ const ON_AMBER = '#2a1a00';
 // Shared between modes like amber: only ever tinted into a surface.
 const SKY = '#6fa3ff';
 const SCRIM = 'rgba(7, 7, 7, 0.45)';
+const ARMBAND: readonly [string, string] = ['#ffe08f', '#f0a12e'];
 
 /** Colours of the app icon, splash, web manifest and share cards: the
  *  mint "C" badge on deep grape. */
@@ -140,6 +151,16 @@ export const lightColors: Colors = {
   pitchTile: 'rgba(20, 12, 28, 0.72)',
   pitchTileEdge: 'rgba(255, 255, 255, 0.14)',
   kitOutline: 'rgba(26, 16, 32, 0.45)',
+  chipTile: [WHITE, '#f1e8f8'],
+  chipTileEdge: 'rgba(123, 44, 191, 0.22)',
+  // Light mode runs each hue into a deeper shade so lines read on white.
+  chipInk: {
+    bench: ['#2fd39b', '#08875e'],
+    freeHit: [SKY, '#2f62c9'],
+    wildcard: ['#a259e6', '#6a1fae'],
+    muted: ['#bcaec6', '#8f7d9c'],
+  },
+  armband: ARMBAND,
 };
 
 export const darkColors: Colors = {
@@ -174,4 +195,14 @@ export const darkColors: Colors = {
   pitchTile: 'rgba(16, 9, 24, 0.78)',
   pitchTileEdge: 'rgba(255, 255, 255, 0.14)',
   kitOutline: 'rgba(255, 255, 255, 0.55)',
+  chipTile: ['#46305e', '#2b1d3a'],
+  chipTileEdge: 'rgba(199, 125, 255, 0.28)',
+  // Dark mode starts each line near white and fades into the hue.
+  chipInk: {
+    bench: ['#effff9', MINT],
+    freeHit: ['#f1f6ff', SKY],
+    wildcard: ['#fbf6ff', '#c77dff'],
+    muted: ['#b9a6c6', '#7d6b88'],
+  },
+  armband: ARMBAND,
 };

@@ -24,3 +24,14 @@ export function formatKickoff(iso: string | null): string {
     minute: '2-digit',
   });
 }
+
+/** e.g. "Sat, Dec 26": a deadline's day, for space-tight cards. */
+export function formatDeadlineDay(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}

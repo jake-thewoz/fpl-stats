@@ -47,10 +47,10 @@ const TABS: readonly TabDefinition[] = [
   },
   {
     name: 'TransfersTab',
-    title: 'Transfers',
+    title: 'Plan',
     component: TransfersStack,
-    icon: 'swap-horizontal-outline',
-    focusedIcon: 'swap-horizontal',
+    icon: 'calendar-outline',
+    focusedIcon: 'calendar',
   },
   {
     name: 'FriendsTab',
