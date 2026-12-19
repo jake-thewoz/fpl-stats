@@ -15,7 +15,7 @@ How FPL Stats is put together, as of October 2026 (after PR #213). For the click
                                                    ▲          ▲
                                    cache only      │          │ cache-aside (refetch from FPL on a miss)
                                                    │          │
- Expo app (web via Amplify, iOS, Android) ──► API Gateway HTTP API ──► 11 read Lambdas
+ Expo app (web via Amplify, iOS, Android) ──► API Gateway HTTP API ──► 14 read Lambdas
 
  CloudWatch alarms (5 Errors + 1 FPL upstream failures) ──► SNS IngestionAlertsTopic ──► email
 ```
@@ -35,7 +35,7 @@ Everything lives in one CDK stack, `FplStatsStack` (`backend/lib/fpl-stats-stack
 | DynamoDB `CacheTable` | `pk` (S) + `sk` (S), on-demand, TTL attribute `ttl`, `RemovalPolicy.DESTROY` | Single-table design, no GSIs. Every read knows its key. |
 | S3 `SnapshotsBucket` | Versioned, Block Public Access, SSE-S3, `enforceSSL`; Standard → Standard-IA at 30 days; `fpl/bootstrap-static/` deleted at 400 days (the injury-flag and price history, #245), everything else at 90. Each prefix has its own rule, so a new prefix never expires until it is added | Raw FPL payloads, never on the request path. |
 | Lambda layer `fpl_schemas` | `backend/layers/fpl_schemas/python/` | Attached to every Lambda except `health`. |
-| API Gateway HTTP API | 11 `GET` routes, CORS `*` for GET/OPTIONS, no authorizer; `$default` stage throttled to 20 req/s, burst 40 | Throttle set through a `CfnStage` escape hatch, because CDK only exposes `throttle` on stages added with `addStage()`. |
+| API Gateway HTTP API | 14 `GET` routes, CORS `*` for GET/OPTIONS, no authorizer; `$default` stage throttled to 20 req/s, burst 40 | Throttle set through a `CfnStage` escape hatch, because CDK only exposes `throttle` on stages added with `addStage()`. |
 | EventBridge | 4 rules (below) | Cron times are UTC. |
 | CloudWatch | One log group per Lambda (1-week retention), 5 `Errors` alarms, plus a metric filter on each cache-aside route's log group feeding `FplStats/FplUpstreamFailure` and its alarm | All alarms publish to the SNS topic. |
 | SNS `IngestionAlertsTopic` | One email subscription | |
@@ -73,7 +73,7 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 | `analytics#player_xp_v2` | `{player_id}` | `analyze_player_xp_v2` | `analytics_players_xp`, transfers | daily |
 | `entry#{teamId}` | `latest` | `entry`, transfers | same | TTL 30 min; 60 s while a match is live |
 | `entry#{teamId}#gw#{gw}` | `latest` | `entry_gameweek`, transfers | same | TTL 30 min |
-| `entry#{teamId}#history` | `latest` | transfers | transfers | TTL 30 min |
+| `entry#{teamId}#history` | `latest` | transfers, `entry_chips` | same | TTL 30 min |
 | `gameweek#{gw}#live` | `latest` | `gameweek_live` | `gameweek_live` | TTL 30 min; 60 s while a match is live |
 | `league#{leagueId}` | `latest` | `league_members` | `league_members` | TTL 30 min |
 
@@ -101,6 +101,7 @@ All routes are `GET`. Lambdas marked **cache-aside** call FPL on a miss; the res
 | `/players` | `players` | cache only | My Team, Players, Transfers, Friend Team |
 | `/players/stats` | `players_stats` | cache only | Players and My Team extra columns |
 | `/entry/{teamId}` | `entry` | cache-aside, 15 s timeout | My Team, Players, Friends |
+| `/entry/{teamId}/chips` | `entry_chips` | cache-aside, 15 s | Plan (chip outlook, #270). Every chip window this season from `fpl#bootstrap` (`chips`; since 2025-26 two per chip, GW1/2–19 and GW20–38), each with the gameweek this team used it in or null, from FPL's `/entry/{id}/history/`; plus every gameweek's deadline and the team's points per gameweek played. 503 until the bootstrap carries chips |
 | `/entry/{teamId}/gameweek/{gw}` | `entry_gameweek` | cache-aside, 15 s | My Team, Players, Friend Team. Picks, the gameweek's points and ranks, and FPL's `automatic_subs` once made. The previous gameweek's `overall_rank` drives the rank arrow on the score card |
 | `/gameweek/{gw}/live` | `gameweek_live` | cache-aside, 15 s | My Team, Players, Friend Team. Per player: points, minutes, match events (goals, assists, clean sheets, cards, saves, defensive contributions), bonus, BPS, Dream Team, and the provisional bonus worked out from each unconfirmed fixture's BPS (from FPL's `/fixtures/?event={gw}`, not inside `total_points`) |
 | `/league/{leagueId}/members` | `league_members` | cache-aside, 15 s | Friends → Import league |
