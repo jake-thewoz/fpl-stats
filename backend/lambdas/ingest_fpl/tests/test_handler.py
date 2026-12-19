@@ -75,6 +75,10 @@ BOOTSTRAP_PAYLOAD = {
             "finished": False,
         }
     ],
+    "chips": [
+        {"id": 1, "name": "wildcard", "number": 1, "start_event": 2,
+         "stop_event": 19, "chip_type": "transfer", "overrides": {}},
+    ],
 }
 
 FIXTURES_PAYLOAD = [
@@ -178,7 +182,12 @@ def test_happy_path_writes_to_s3_and_ddb(mock_table, s3_bucket):
     )
 
     bootstrap_data = items_by_pk["fpl#bootstrap"]["data"]
-    assert set(bootstrap_data) == {"teams", "positions", "players", "gameweeks"}
+    assert set(bootstrap_data) == {"teams", "positions", "players", "gameweeks", "chips"}
+    # Stored slim: FPL's extra chip fields (e.g. overrides) are dropped.
+    assert bootstrap_data["chips"] == [{
+        "id": 1, "name": "wildcard", "number": 1, "start_event": 2,
+        "stop_event": 19, "chip_type": "transfer",
+    }]
     assert bootstrap_data["players"][0]["web_name"] == "Saka"
 
 

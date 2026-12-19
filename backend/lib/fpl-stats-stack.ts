@@ -253,6 +253,19 @@ export class FplStatsStack extends cdk.Stack {
     });
     cacheTable.grantReadWriteData(entryFn);
 
+    const entryChipsFn = new FplPythonFunction(this, 'EntryChips', {
+      name: 'entry_chips',
+      description:
+        'Read API — GET /entry/{teamId}/chips: chip windows from the bootstrap, and which this team has used (cache-aside FPL history).',
+      environment: {
+        CACHE_TABLE_NAME: cacheTable.tableName,
+        HISTORY_TTL_SECONDS: '1800',
+      },
+      timeout: cdk.Duration.seconds(15),
+      layers: [fplSchemasLayer],
+    });
+    cacheTable.grantReadWriteData(entryChipsFn);
+
     const entryGameweekFn = new FplPythonFunction(this, 'EntryGameweek', {
       name: 'entry_gameweek',
       description:
@@ -537,6 +550,7 @@ export class FplStatsStack extends cdk.Stack {
     });
     const cacheAsideFunctions = {
       Entry: entryFn,
+      EntryChips: entryChipsFn,
       EntryGameweek: entryGameweekFn,
       GameweekLive: gameweekLiveFn,
       LeagueMembers: leagueMembersFn,
@@ -642,6 +656,12 @@ export class FplStatsStack extends cdk.Stack {
       path: '/entry/{teamId}',
       methods: [HttpMethod.GET],
       integration: new HttpLambdaIntegration('EntryIntegration', entryFn),
+    });
+
+    httpApi.addRoutes({
+      path: '/entry/{teamId}/chips',
+      methods: [HttpMethod.GET],
+      integration: new HttpLambdaIntegration('EntryChipsIntegration', entryChipsFn),
     });
 
     httpApi.addRoutes({

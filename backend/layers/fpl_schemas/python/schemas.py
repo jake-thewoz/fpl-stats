@@ -229,6 +229,19 @@ class Gameweek(BaseModel):
     finished: bool
 
 
+class Chip(BaseModel):
+    """One chip window from bootstrap ``chips``. Since 2025-26 each chip has
+    two windows (GW1/2-19 and GW20-38), so ``name`` repeats with a
+    different ``id`` and event range."""
+
+    id: int
+    name: str
+    number: int
+    start_event: int
+    stop_event: int
+    chip_type: str | None = None
+
+
 class Bootstrap(BaseModel):
     """Subset of FPL ``/bootstrap-static/`` we cache.
 
@@ -243,6 +256,8 @@ class Bootstrap(BaseModel):
     positions: list[Position] = Field(alias="element_types")
     players: list[Player] = Field(alias="elements")
     gameweeks: list[Gameweek] = Field(alias="events")
+    # Defaulted so bootstrap rows cached before chips were stored still parse.
+    chips: list[Chip] = []
 
 
 class Fixture(BaseModel):

@@ -97,7 +97,7 @@ describe('SnapshotsBucket', () => {
 describe('Lambda log groups', () => {
   // Count has to match the number of FplPythonFunction instances declared in
   // FplStatsStack. Bump this when adding or removing a Lambda.
-  const EXPECTED_FUNCTION_COUNT = 17;
+  const EXPECTED_FUNCTION_COUNT = 18;
 
   test('every FplPythonFunction has an explicit LogGroup with 1-week retention', () => {
     template.resourceCountIs('AWS::Logs::LogGroup', EXPECTED_FUNCTION_COUNT);
@@ -140,7 +140,7 @@ describe('Ingestion alarms', () => {
 
 describe('FPL upstream failure alarm (#217)', () => {
   test('every cache-aside read route counts the failure marker', () => {
-    template.resourceCountIs('AWS::Logs::MetricFilter', 5);
+    template.resourceCountIs('AWS::Logs::MetricFilter', 6);
     template.allResourcesProperties('AWS::Logs::MetricFilter', {
       FilterPattern: UPSTREAM_FAILURE_MARKER,
       MetricTransformations: [
