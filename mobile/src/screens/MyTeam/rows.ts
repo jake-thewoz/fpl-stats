@@ -46,6 +46,16 @@ export function squadRows(
 
 /** Every player as a row, for building a squad from scratch (the
  *  wildcard view). Squad-only fields are blank. */
+// Prices are in £m with one decimal; FPL's bank is in tenths of £m.
+const TENTHS_PER_MILLION = 10;
+
+/** What the squad could be rebuilt for, in £m: its players' prices plus
+ *  the bank (FPL's tenths). Summed in tenths so decimals don't drift. */
+export function squadBudget(rows: readonly MyTeamRow[], bank: number | null): number {
+  const tenths = rows.reduce((sum, row) => sum + row.price * TENTHS_PER_MILLION, 0);
+  return Math.round(tenths + (bank ?? 0)) / TENTHS_PER_MILLION;
+}
+
 export function poolRows(
   players: readonly Player[],
   xpById?: ReadonlyMap<number, PlayerXp>,

@@ -73,7 +73,14 @@ export function suggestLineup(
   rows: readonly MyTeamRow[],
   metric: LineupMetric,
 ): LineupSuggestion | null {
-  const score = (row: MyTeamRow) => FIELD_DEFS[metric].accessor(row) ?? 0;
+  return suggestLineupBy(rows, (row) => FIELD_DEFS[metric].accessor(row) ?? 0);
+}
+
+/** `suggestLineup` by any score, e.g. one gameweek's xP (`src/chips`). */
+export function suggestLineupBy(
+  rows: readonly MyTeamRow[],
+  score: (row: MyTeamRow) => number,
+): LineupSuggestion | null {
   // Starters hold slots 1–11, so the slot tie-break favours them.
   const byPreference = (a: MyTeamRow, b: MyTeamRow) =>
     score(b) - score(a) || a.squadSlot - b.squadSlot;

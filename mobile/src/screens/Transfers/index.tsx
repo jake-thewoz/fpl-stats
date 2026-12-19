@@ -18,13 +18,14 @@ import {
   DEFAULT_TRANSFER_SETTINGS,
   type TransferSettings,
 } from '../../transfers/settings';
-import type { SegmentOption } from '../../components/SegmentedControl';
+import { SegmentedControl, type SegmentOption } from '../../components/SegmentedControl';
 import type { TransfersScreenProps } from '../../navigation/types';
 import { useThemedStyles } from '../../theme';
 import { MessageState, NoTeamIdState, PicksNotFoundState } from './EmptyStates';
 import { SuggestionsList } from './SuggestionsList';
 import { TransferFilterDialog, type Position } from './TransferFilterDialog';
 import { makeStyles } from './styles';
+import { ChipsView } from './Chips';
 
 // Android needs LayoutAnimation explicitly enabled. Once-per-app call,
 // safe to leave at module scope — the runtime guards against re-enable.
@@ -33,6 +34,12 @@ import { makeStyles } from './styles';
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
+
+type PlanSegment = 'transfers' | 'chips';
+const PLAN_SEGMENTS: readonly SegmentOption<PlanSegment>[] = [
+  { value: 'transfers', label: 'Transfers' },
+  { value: 'chips', label: 'Chips' },
+];
 
 const HORIZONS = [1, 3, 5] as const;
 type Horizon = (typeof HORIZONS)[number];
@@ -69,6 +76,9 @@ export default function TransfersScreen({ navigation }: TransfersScreenProps) {
   const [settings, setSettings] = useState<TransferSettings>(DEFAULT_TRANSFER_SETTINGS);
   const [filterOpen, setFilterOpen] = useState(false);
 
+  const styles = useThemedStyles(makeStyles);
+  const [segment, setSegment] = useState<PlanSegment>('transfers');
+
   if (teamId === undefined) return <LoadingView />;
   if (teamId === null) {
     return (
@@ -77,6 +87,54 @@ export default function TransfersScreen({ navigation }: TransfersScreenProps) {
       />
     );
   }
+  return (
+    <View style={styles.container}>
+      <View style={styles.segmentBar}>
+        <SegmentedControl options={PLAN_SEGMENTS} value={segment} onChange={setSegment} />
+      </View>
+      {segment === 'chips' ? (
+        <ChipsView teamId={teamId} />
+      ) : (
+        <TransfersSegment
+          teamId={teamId}
+          horizon={horizon}
+          positionFilter={positionFilter}
+          settings={settings}
+          setHorizon={setHorizon}
+          setPositionFilter={setPositionFilter}
+          setSettings={setSettings}
+          filterOpen={filterOpen}
+          setFilterOpen={setFilterOpen}
+          onOpenMyTeam={() => navigation.getParent()?.navigate('MyTeamTab')}
+        />
+      )}
+    </View>
+  );
+}
+
+function TransfersSegment({
+  teamId,
+  horizon,
+  positionFilter,
+  settings,
+  setHorizon,
+  setPositionFilter,
+  setSettings,
+  filterOpen,
+  setFilterOpen,
+  onOpenMyTeam,
+}: {
+  teamId: string;
+  horizon: Horizon;
+  positionFilter: readonly number[];
+  settings: TransferSettings;
+  setHorizon: (h: Horizon) => void;
+  setPositionFilter: (positions: readonly number[]) => void;
+  setSettings: (settings: TransferSettings) => void;
+  filterOpen: boolean;
+  setFilterOpen: (open: boolean) => void;
+  onOpenMyTeam: () => void;
+}) {
   return (
     <SuggestionsView
       teamId={teamId}
@@ -89,7 +147,7 @@ export default function TransfersScreen({ navigation }: TransfersScreenProps) {
       filterOpen={filterOpen}
       onOpenFilter={() => setFilterOpen(true)}
       onCloseFilter={() => setFilterOpen(false)}
-      onOpenMyTeam={() => navigation.getParent()?.navigate('MyTeamTab')}
+      onOpenMyTeam={onOpenMyTeam}
     />
   );
 }

@@ -14,7 +14,7 @@ export function TransfersStack() {
       <Stack.Screen
         name="Transfers"
         component={TransfersScreen}
-        options={header.tabRoot('Transfers', () => (
+        options={header.tabRoot('Plan', () => (
           <HelpButton topic="transfers" />
         ))}
       />

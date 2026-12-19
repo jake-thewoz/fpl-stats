@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { fetchEntry } from '../api/entry';
+import { fetchEntryChips } from '../api/entryChips';
 import { fetchEntryGameweek } from '../api/entryGameweek';
 import { fetchFixturesUpcoming } from '../api/fixturesUpcoming';
 import { fetchLeagueTable } from '../api/leagueTable';
@@ -67,6 +68,14 @@ export const entryQuery = (teamId: string) =>
     queryKey: ['entry', teamId],
     queryFn: ({ signal }) => fetchEntry(teamId, signal),
     staleTime: LIVE_STALE_MS,
+  });
+
+export const entryChipsQuery = (teamId: string) =>
+  queryOptions({
+    queryKey: ['entryChips', teamId],
+    queryFn: ({ signal }) => fetchEntryChips(teamId, signal),
+    // Chips change only at a deadline, like the analyzer outputs.
+    staleTime: INGESTED_STALE_MS,
   });
 
 export const entryGameweekQuery = (teamId: string, gameweek: number) =>

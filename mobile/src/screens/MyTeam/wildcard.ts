@@ -69,8 +69,35 @@ export function buildWildcard(
   // xP is zeroed for players flagged out (injured, suspended, left the
   // league). Dropping them keeps backward-looking metrics like total
   // points from picking someone who won't play.
-  const available = pool.filter((row) => row.xp !== 0);
-  const candidates = pruneDominated(available, score);
+  return bestSquadBy(
+    pool.filter((row) => row.xp !== 0),
+    score,
+    budget,
+    currentSquad,
+    {
+      benchWeight: BENCH_WEIGHT,
+    },
+  );
+}
+
+export type BestSquadOptions = {
+  /** How much a bench player's score counts next to a starter's. */
+  benchWeight: number;
+};
+
+/**
+ * Best 15-man squad from `pool` by any `score` within `budget` (£m), as
+ * `buildWildcard` describes. The caller drops players who can't play.
+ * Used with one gameweek's xP for a free hit (`src/chips`).
+ */
+export function bestSquadBy(
+  pool: readonly MyTeamRow[],
+  score: (row: MyTeamRow) => number,
+  budget: number,
+  currentSquad: readonly MyTeamRow[],
+  options: BestSquadOptions,
+): WildcardSuggestion | null {
+  const candidates = pruneDominated(pool, score);
 
   const byId = new Map(candidates.map((row) => [row.id, row]));
   const solution = solveSquad(
@@ -87,7 +114,7 @@ export function buildWildcard(
       starterLimits: STARTER_LIMITS,
       startingXiSize: STARTING_XI_SIZE,
       maxPerClub: MAX_PER_CLUB,
-      benchWeight: BENCH_WEIGHT,
+      benchWeight: options.benchWeight,
       captainMultiplier: CAPTAIN_MULTIPLIER,
     },
   );
