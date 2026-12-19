@@ -13,11 +13,12 @@ import {
   HttpMethod,
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
-import { ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
+import { ComparisonOperator, Metric, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction as LambdaTarget } from 'aws-cdk-lib/aws-events-targets';
 import { Code, LayerVersion, Runtime } from 'aws-cdk-lib/aws-lambda';
+import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import {
   BlockPublicAccess,
   Bucket,
@@ -30,6 +31,13 @@ import { Construct } from 'constructs';
 import { FplPythonFunction } from './fpl-python-function';
 
 const ALERT_EMAIL = 'jake.thewoz@gmail.com';
+
+// Logged by cache_aside.log_upstream_failure on every failed FPL fetch in
+// a read route. Must match UPSTREAM_FAILURE_MARKER in that module.
+export const UPSTREAM_FAILURE_MARKER = 'FplUpstreamFailure';
+export const UPSTREAM_FAILURE_METRIC_NAMESPACE = 'FplStats';
+const UPSTREAM_FAILURE_PERIOD = cdk.Duration.minutes(30);
+const UPSTREAM_FAILURE_THRESHOLD = 5;
 
 // Snapshot bucket prefixes, matching the ingest Lambda's S3 keys.
 export const BOOTSTRAP_SNAPSHOT_PREFIX = 'fpl/bootstrap-static/';
@@ -516,6 +524,49 @@ export class FplStatsStack extends cdk.Stack {
         treatMissingData: TreatMissingData.NOT_BREACHING,
       });
     analyzeTransferSuggestionsErrorsAlarm.addAlarmAction(new SnsAction(alertsTopic));
+
+    // FPL blocking AWS egress (#217): the read routes catch the failure and
+    // serve a stale copy, so the Lambda Errors metric stays at 0. Count the
+    // logged marker instead, across every route that fetches from FPL on
+    // demand. Two periods in a row, so one flaky minute doesn't page.
+    const upstreamFailureMetric = new Metric({
+      namespace: UPSTREAM_FAILURE_METRIC_NAMESPACE,
+      metricName: UPSTREAM_FAILURE_MARKER,
+      period: UPSTREAM_FAILURE_PERIOD,
+      statistic: 'Sum',
+    });
+    const cacheAsideFunctions = {
+      Entry: entryFn,
+      EntryGameweek: entryGameweekFn,
+      GameweekLive: gameweekLiveFn,
+      LeagueMembers: leagueMembersFn,
+      AnalyzeTransferSuggestions: analyzeTransferSuggestionsFn,
+    };
+    for (const [name, fn] of Object.entries(cacheAsideFunctions)) {
+      new MetricFilter(this, `${name}UpstreamFailureFilter`, {
+        logGroup: fn.logGroup,
+        filterPattern: FilterPattern.literal(UPSTREAM_FAILURE_MARKER),
+        metricNamespace: UPSTREAM_FAILURE_METRIC_NAMESPACE,
+        metricName: UPSTREAM_FAILURE_MARKER,
+        metricValue: '1',
+      });
+    }
+    const upstreamFailureAlarm = upstreamFailureMetric.createAlarm(
+      this,
+      'FplUpstreamFailuresAlarm',
+      {
+        alarmDescription:
+          `FPL fetches from the read routes failed ${UPSTREAM_FAILURE_THRESHOLD}+ times in each of two ` +
+          '30-min windows, likely FPL blocking AWS (#217). Users get stale data or 502s. ' +
+          'Check the route logs for "FplUpstreamFailure".',
+        threshold: UPSTREAM_FAILURE_THRESHOLD,
+        evaluationPeriods: 2,
+        datapointsToAlarm: 2,
+        comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: TreatMissingData.NOT_BREACHING,
+      },
+    );
+    upstreamFailureAlarm.addAlarmAction(new SnsAction(alertsTopic));
 
     const httpApi = new HttpApi(this, 'HttpApi', {
       description: 'FPL Stats public HTTP API.',

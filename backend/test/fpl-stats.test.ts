@@ -8,6 +8,8 @@ import {
   BOOTSTRAP_SNAPSHOT_EXPIRATION_DAYS,
   BOOTSTRAP_SNAPSHOT_PREFIX,
   SNAPSHOT_EXPIRATION_DAYS,
+  UPSTREAM_FAILURE_MARKER,
+  UPSTREAM_FAILURE_METRIC_NAMESPACE,
   XP_DAILY_RUN,
   XP_PRE_DEADLINE_RUN,
 } from '../lib/fpl-stats-stack';
@@ -119,6 +121,7 @@ describe('Ingestion alarms', () => {
     'IngestFplErrorsAlarm',
     'AnalyzePlayerFormErrorsAlarm',
     'AnalyzePlayerXpV2ErrorsAlarm',
+    'FplUpstreamFailuresAlarm',
   ];
 
   test.each(DEBOUNCED_ALARMS)(
@@ -133,6 +136,30 @@ describe('Ingestion alarms', () => {
       expect(matching.length).toBe(1);
     },
   );
+});
+
+describe('FPL upstream failure alarm (#217)', () => {
+  test('every cache-aside read route counts the failure marker', () => {
+    template.resourceCountIs('AWS::Logs::MetricFilter', 5);
+    template.allResourcesProperties('AWS::Logs::MetricFilter', {
+      FilterPattern: UPSTREAM_FAILURE_MARKER,
+      MetricTransformations: [
+        Match.objectLike({
+          MetricNamespace: UPSTREAM_FAILURE_METRIC_NAMESPACE,
+          MetricName: UPSTREAM_FAILURE_MARKER,
+          MetricValue: '1',
+        }),
+      ],
+    });
+  });
+
+  test('the alarm watches that metric and emails the alerts topic', () => {
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      Namespace: UPSTREAM_FAILURE_METRIC_NAMESPACE,
+      MetricName: UPSTREAM_FAILURE_MARKER,
+      AlarmActions: Match.anyValue(),
+    });
+  });
 });
 
 describe('xP analyzer schedule', () => {

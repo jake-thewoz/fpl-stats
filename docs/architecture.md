@@ -17,14 +17,14 @@ How FPL Stats is put together, as of October 2026 (after PR #213). For the click
                                                    │          │
  Expo app (web via Amplify, iOS, Android) ──► API Gateway HTTP API ──► 11 read Lambdas
 
- CloudWatch Errors alarms (5) ──► SNS IngestionAlertsTopic ──► email
+ CloudWatch alarms (5 Errors + 1 FPL upstream failures) ──► SNS IngestionAlertsTopic ──► email
 ```
 
 Three principles hold throughout:
 
-1. **The app only talks to our API.** FPL rate-limits and 403s anything that looks scripted, so every FPL call happens server-side through `make_fpl_session()` (browser User-Agent plus retries) in the shared layer.
+1. **The app only talks to our API.** FPL rate-limits and 403s anything that looks scripted, so every FPL call happens server-side through `make_fpl_session()` (browser User-Agent plus retries on 429/5xx, never on 403) in the shared layer.
 2. **Shared data is precomputed; per-team data is cached on demand.** Players, fixtures, form and xP are written by schedules and read straight from DynamoDB. A manager's entry, picks and leagues are fetched from FPL on a cache miss and kept for 30 minutes. The two that move during matches, the entry (GW points, live rank) and gameweek live points, are kept for 60 seconds while a match is live, and otherwise never past the next kickoff (`match_window.cache_expiry`, #182).
-3. **Stale beats down.** If an ingest fails, the read routes keep serving the last good cache. Alarms tell you; users don't notice.
+3. **Stale beats down.** If an ingest fails, the read routes keep serving the last good cache. If an on-demand FPL fetch fails, the cache-aside routes serve their expired copy, marked `"cache": "stale"`, instead of a 502; DynamoDB's `ttl` is set a week past `expires_at` so that copy is still there (`cache_aside`, #217). Alarms tell you; users don't notice.
 
 ## Infrastructure
 
@@ -37,7 +37,7 @@ Everything lives in one CDK stack, `FplStatsStack` (`backend/lib/fpl-stats-stack
 | Lambda layer `fpl_schemas` | `backend/layers/fpl_schemas/python/` | Attached to every Lambda except `health`. |
 | API Gateway HTTP API | 11 `GET` routes, CORS `*` for GET/OPTIONS, no authorizer; `$default` stage throttled to 20 req/s, burst 40 | Throttle set through a `CfnStage` escape hatch, because CDK only exposes `throttle` on stages added with `addStage()`. |
 | EventBridge | 4 rules (below) | Cron times are UTC. |
-| CloudWatch | One log group per Lambda (1-week retention), 5 `Errors` alarms | All alarms publish to the SNS topic. |
+| CloudWatch | One log group per Lambda (1-week retention), 5 `Errors` alarms, plus a metric filter on each cache-aside route's log group feeding `FplStats/FplUpstreamFailure` and its alarm | All alarms publish to the SNS topic. |
 | SNS `IngestionAlertsTopic` | One email subscription | |
 | Amplify Hosting | Builds `mobile/` with `npx expo export -p web` per `amplify.yml` | Not in CDK. Custom domain deferred (#162). |
 
@@ -129,6 +129,7 @@ API Gateway's integration timeout is capped at 30 s, so the transfers Lambda's t
 | --- | --- |
 | `schemas` | pydantic models for FPL payloads, plus `SCHEMA_VERSION`. |
 | `fpl_session` | `make_fpl_session()`: browser User-Agent and retries, so FPL doesn't 403 us. |
+| `cache_aside` | Freshness and stale-fallback rules for the on-demand routes, and the `FplUpstreamFailure` log marker the alarm counts. |
 | `match_window` | "Is a match live?" (kickoff to +2 h), used to skip analyzer runs. |
 | deadline helpers | `open_gameweek_ids`, `current_and_next_gameweek`, `utc_now`. Every "which gameweek?" question goes through these. |
 | `ddb_prune` | Deletes rows a writer didn't produce this run. |

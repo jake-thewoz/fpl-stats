@@ -40,7 +40,7 @@ export type EntryGameweekResponse = {
   schema_version: number;
   entry: EntryGameweek;
   fetched_at: number;
-  cache: 'hit' | 'miss';
+  cache: 'hit' | 'miss' | 'stale';
 };
 
 export class PicksNotFoundError extends Error {

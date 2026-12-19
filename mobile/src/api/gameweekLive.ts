@@ -31,7 +31,7 @@ export type GameweekLiveResponse = {
   gameweek: number;
   elements: GameweekLiveElement[];
   fetched_at: number;
-  cache: 'hit' | 'miss';
+  cache: 'hit' | 'miss' | 'stale';
 };
 
 export class GameweekLiveNotFoundError extends Error {

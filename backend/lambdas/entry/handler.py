@@ -8,11 +8,10 @@ and write a TTL'd copy back.
 TTL is enforced two ways:
 
 - Logically, in this handler: we compare ``expires_at`` against ``time.time()``
-  on every read so stale items are never served.
-- Physically, via DynamoDB's native TTL feature on the ``ttl`` attribute.
-  DDB sweeps expired items eventually (can take up to 48 hours), which keeps
-  the table from growing unbounded. Existing cached items without ``ttl``
-  (e.g. bootstrap, fixtures) are unaffected.
+  on every read, so an expired copy is only served when FPL fails (marked
+  ``"cache": "stale"``, see ``cache_aside``).
+- Physically, via DynamoDB's native TTL feature on the ``ttl`` attribute,
+  set a week past ``expires_at`` so a stale copy outlives an FPL block.
 
 The TTL follows the match window: short while a match is live, when the
 entry's gameweek points and live rank move, and otherwise the normal TTL
@@ -35,6 +34,15 @@ from typing import Any
 import boto3
 import requests
 
+from cache_aside import (
+    CACHE_HIT,
+    CACHE_MISS,
+    CACHE_STALE,
+    is_fresh,
+    is_servable,
+    log_upstream_failure,
+    physical_ttl,
+)
 from fpl_session import make_fpl_session
 from match_window import live_aware_expiry
 
@@ -94,21 +102,6 @@ def _fetch_entry(session: requests.Session, team_id: int) -> dict[str, Any]:
     return response.json()
 
 
-def _is_fresh(item: dict[str, Any]) -> bool:
-    if item.get("schema_version") != SCHEMA_VERSION:
-        return False
-    expires_at = item.get("expires_at")
-    if expires_at is None:
-        return False
-    # DynamoDB hands back Decimal for numeric attributes; coerce to float so
-    # the comparison works regardless of what we got.
-    try:
-        deadline = float(expires_at)
-    except (TypeError, ValueError):
-        return False
-    return time.time() < deadline
-
-
 def _env_seconds(name: str, default: int) -> int:
     raw = os.environ.get(name)
     if raw is None:
@@ -138,11 +131,20 @@ def _put_cache(
             "fetched_at": int(now),
             "expires_at": expires_at,
             # `ttl` is the attribute DynamoDB's native TTL feature watches.
-            "ttl": expires_at,
+            "ttl": physical_ttl(expires_at),
             "data": entry.model_dump(),
         }
     )
     return expires_at
+
+
+def _cached_response(cached: dict[str, Any], cache: str) -> dict[str, Any]:
+    return _response(200, {
+        "schema_version": SCHEMA_VERSION,
+        "entry": cached["data"],
+        "fetched_at": cached.get("fetched_at"),
+        "cache": cache,
+    })
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -154,13 +156,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     table = boto3.resource("dynamodb").Table(table_name)
 
     cached = table.get_item(Key=_cache_key(team_id)).get("Item")
-    if cached and _is_fresh(cached):
-        return _response(200, {
-            "schema_version": SCHEMA_VERSION,
-            "entry": cached["data"],
-            "fetched_at": cached.get("fetched_at"),
-            "cache": "hit",
-        })
+    if is_fresh(cached):
+        return _cached_response(cached, CACHE_HIT)
 
     try:
         raw = _fetch_entry(make_fpl_session(), team_id)
@@ -168,7 +165,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         log.info("FPL reports team %s not found", team_id)
         return _response(404, {"error": "team not found", "team_id": team_id})
     except requests.RequestException:
-        log.exception("FPL entry fetch failed for team %s", team_id)
+        log_upstream_failure(log, f"entry fetch for team {team_id}")
+        if is_servable(cached):
+            return _cached_response(cached, CACHE_STALE)
         return _response(502, {"error": "upstream error"})
 
     entry = Entry.model_validate(raw)
@@ -185,5 +184,5 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "schema_version": SCHEMA_VERSION,
         "entry": entry.model_dump(),
         "fetched_at": int(now),
-        "cache": "miss",
+        "cache": CACHE_MISS,
     })

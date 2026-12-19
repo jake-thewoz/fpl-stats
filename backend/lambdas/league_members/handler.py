@@ -15,9 +15,10 @@ Cache-aside, matching the other read endpoints:
 
 - Cache key: pk=league#{id}, sk=latest
 - Logical freshness via ``expires_at``; physical ``ttl`` for DDB's
-  native TTL sweep.
+  native TTL sweep, a week later (``cache_aside``).
 - Schema-version mismatch treated as a cache miss.
-- 404 from FPL -> 404 to client; other upstream failures -> 502.
+- 404 from FPL -> 404 to client; other upstream failures serve the expired
+  copy (``"cache": "stale"``) if there is one, else 502.
 """
 from __future__ import annotations
 
@@ -31,6 +32,15 @@ from typing import Any
 import boto3
 import requests
 
+from cache_aside import (
+    CACHE_HIT,
+    CACHE_MISS,
+    CACHE_STALE,
+    is_fresh,
+    is_servable,
+    log_upstream_failure,
+    physical_ttl,
+)
 from fpl_session import make_fpl_session
 from schemas import (
     SCHEMA_VERSION,
@@ -121,19 +131,6 @@ def _flatten_raw(raw: dict[str, Any]) -> LeagueStandings:
     )
 
 
-def _is_fresh(item: dict[str, Any]) -> bool:
-    if item.get("schema_version") != SCHEMA_VERSION:
-        return False
-    expires_at = item.get("expires_at")
-    if expires_at is None:
-        return False
-    try:
-        deadline = float(expires_at)
-    except (TypeError, ValueError):
-        return False
-    return time.time() < deadline
-
-
 def _ttl_seconds() -> int:
     raw = os.environ.get("LEAGUE_TTL_SECONDS")
     if raw is None:
@@ -159,7 +156,7 @@ def _put_cache(
             "schema_version": SCHEMA_VERSION,
             "fetched_at": int(now),
             "expires_at": expires_at,
-            "ttl": expires_at,
+            "ttl": physical_ttl(expires_at),
             "data": standings.model_dump(),
         }
     )
@@ -188,10 +185,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     table = boto3.resource("dynamodb").Table(table_name)
 
     cached = table.get_item(Key=_cache_key(league_id)).get("Item")
-    if cached and _is_fresh(cached):
+    if is_fresh(cached):
         return _response(200, _build_response_body(
             cached["data"],
-            cache="hit",
+            cache=CACHE_HIT,
             fetched_at=cached.get("fetched_at"),
         ))
 
@@ -201,7 +198,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         log.info("FPL reports league %s not found", league_id)
         return _response(404, {"error": "league not found", "league_id": league_id})
     except requests.RequestException:
-        log.exception("FPL league standings fetch failed for %s", league_id)
+        log_upstream_failure(log, f"league standings fetch for {league_id}")
+        if is_servable(cached):
+            return _response(200, _build_response_body(
+                cached["data"],
+                cache=CACHE_STALE,
+                fetched_at=cached.get("fetched_at"),
+            ))
         return _response(502, {"error": "upstream error"})
 
     standings = _flatten_raw(raw)
@@ -210,6 +213,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     return _response(200, _build_response_body(
         standings.model_dump(),
-        cache="miss",
+        cache=CACHE_MISS,
         fetched_at=int(now),
     ))
