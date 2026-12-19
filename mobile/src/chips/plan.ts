@@ -82,13 +82,12 @@ export function bestBets(
     ...unpicked,
   ];
   const deadlinesLeft = stopEvent - nextGameweek + 1;
-  const setStart = Math.min(...open.map((window) => window.start_event));
+  // A set's windows share their last week but not always their first:
+  // FPL opens the first wildcard at GW2, the other chips at GW1.
   const played = windows
     .filter(
       (window): window is ChipWindow & { used_event: number } =>
-        window.used_event != null &&
-        window.start_event === setStart &&
-        window.stop_event === stopEvent,
+        window.used_event != null && window.stop_event === stopEvent,
     )
     .map((window) => ({ chip: window.name, gameweek: window.used_event }))
     .sort((a, b) => a.gameweek - b.gameweek);

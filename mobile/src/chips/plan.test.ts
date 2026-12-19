@@ -15,7 +15,8 @@ function window(
     id,
     name,
     number: 1,
-    start_event: set === 1 ? 1 : FIRST_SET_END + 1,
+    // As FPL has it: the first wildcard opens a week after the others.
+    start_event: set === 1 ? (name === 'wildcard' ? 2 : 1) : FIRST_SET_END + 1,
     stop_event: set === 1 ? FIRST_SET_END : LAST_GAMEWEEK,
     used_event: usedEvent,
   };
