@@ -45,17 +45,24 @@ import logging
 import os
 import time
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypeVar
 
 import boto3
 import requests
 from boto3.dynamodb.conditions import Key
+from pydantic import BaseModel
 
 from compute import (
     MAX_BUNDLE_SIZE,
     TransferBundle,
     derive_free_transfers,
     suggest_transfer_bundles,
+)
+from cache_aside import (
+    is_fresh,
+    is_servable,
+    log_upstream_failure,
+    physical_ttl,
 )
 from fpl_session import make_fpl_session
 from schemas import (
@@ -89,6 +96,9 @@ TOP_N = 10
 # and let users execute fewer transfers than to mislead them into hits
 # they thought were free.
 FALLBACK_FREE_TRANSFERS = 1
+
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 class EntryNotFound(Exception):
@@ -184,16 +194,49 @@ def _parse_positions(event: dict[str, Any]) -> set[int] | None:
     return out if out else None
 
 
-def _is_fresh(item: dict[str, Any]) -> bool:
-    if item.get("schema_version") != SCHEMA_VERSION:
-        return False
-    expires_at = item.get("expires_at")
-    if expires_at is None:
-        return False
+def _fetch_with_cache(
+    table: Any,
+    session: requests.Session,
+    pk: str,
+    url: str,
+    ttl_seconds: int,
+    model: type[ModelT],
+    not_found: Exception,
+) -> ModelT:
+    """Cache-aside fetch of one FPL document. The cached row is shared with
+    the matching read route (e.g. ``entry#{id}`` with /entry), so it stores
+    the validated model's dump, as that route does. On an FPL failure an
+    expired cached copy is returned instead (see ``cache_aside``)."""
+    key = {"pk": pk, "sk": "latest"}
+    cached = table.get_item(Key=key).get("Item")
+    if is_fresh(cached):
+        return model.model_validate(cached["data"])
+
     try:
-        return time.time() < float(expires_at)
-    except (TypeError, ValueError):
-        return False
+        response = session.get(url, timeout=HTTP_TIMEOUT_SECONDS)
+        if response.status_code == 404:
+            raise not_found
+        response.raise_for_status()
+        document = model.model_validate(response.json())
+    except requests.RequestException:
+        if not is_servable(cached):
+            raise
+        log_upstream_failure(log, f"{url}; serving the stale cached copy")
+        return model.model_validate(cached["data"])
+
+    now = time.time()
+    expires_at = int(now) + ttl_seconds
+    table.put_item(
+        Item={
+            **key,
+            "schema_version": SCHEMA_VERSION,
+            "fetched_at": int(now),
+            "expires_at": expires_at,
+            "ttl": physical_ttl(expires_at),
+            "data": document.model_dump(),
+        }
+    )
+    return document
 
 
 def _fetch_entry_with_cache(
@@ -201,33 +244,14 @@ def _fetch_entry_with_cache(
     session: requests.Session,
     team_id: int,
 ) -> Entry:
-    cached = table.get_item(
-        Key={"pk": f"entry#{team_id}", "sk": "latest"}
-    ).get("Item")
-    if cached and _is_fresh(cached):
-        return Entry.model_validate(cached["data"])
-
-    url = f"{FPL_BASE_URL}/entry/{team_id}/"
-    response = session.get(url, timeout=HTTP_TIMEOUT_SECONDS)
-    if response.status_code == 404:
-        raise EntryNotFound(team_id)
-    response.raise_for_status()
-    entry = Entry.model_validate(response.json())
-
-    now = time.time()
-    expires_at = int(now) + ENTRY_TTL_SECONDS
-    table.put_item(
-        Item={
-            "pk": f"entry#{team_id}",
-            "sk": "latest",
-            "schema_version": SCHEMA_VERSION,
-            "fetched_at": int(now),
-            "expires_at": expires_at,
-            "ttl": expires_at,
-            "data": entry.model_dump(),
-        }
+    return _fetch_with_cache(
+        table, session,
+        pk=f"entry#{team_id}",
+        url=f"{FPL_BASE_URL}/entry/{team_id}/",
+        ttl_seconds=ENTRY_TTL_SECONDS,
+        model=Entry,
+        not_found=EntryNotFound(team_id),
     )
-    return entry
 
 
 def _fetch_history_with_cache(
@@ -235,36 +259,16 @@ def _fetch_history_with_cache(
     session: requests.Session,
     team_id: int,
 ) -> EntryFullHistory:
-    """Fetch ``/entry/{teamId}/history/`` with cache-aside semantics
-    (same TTL pattern as entry/picks). Provides per-GW transfer counts
-    and chip activations for the FT-derivation walk."""
-    cached = table.get_item(
-        Key={"pk": f"entry#{team_id}#history", "sk": "latest"}
-    ).get("Item")
-    if cached and _is_fresh(cached):
-        return EntryFullHistory.model_validate(cached["data"])
-
-    url = f"{FPL_BASE_URL}/entry/{team_id}/history/"
-    response = session.get(url, timeout=HTTP_TIMEOUT_SECONDS)
-    if response.status_code == 404:
-        raise EntryNotFound(team_id)
-    response.raise_for_status()
-    history = EntryFullHistory.model_validate(response.json())
-
-    now = time.time()
-    expires_at = int(now) + HISTORY_TTL_SECONDS
-    table.put_item(
-        Item={
-            "pk": f"entry#{team_id}#history",
-            "sk": "latest",
-            "schema_version": SCHEMA_VERSION,
-            "fetched_at": int(now),
-            "expires_at": expires_at,
-            "ttl": expires_at,
-            "data": history.model_dump(),
-        }
+    """``/entry/{teamId}/history/``: per-GW transfer counts and chip
+    activations for the FT-derivation walk."""
+    return _fetch_with_cache(
+        table, session,
+        pk=f"entry#{team_id}#history",
+        url=f"{FPL_BASE_URL}/entry/{team_id}/history/",
+        ttl_seconds=HISTORY_TTL_SECONDS,
+        model=EntryFullHistory,
+        not_found=EntryNotFound(team_id),
     )
-    return history
 
 
 def _fetch_picks_with_cache(
@@ -273,33 +277,14 @@ def _fetch_picks_with_cache(
     team_id: int,
     gw: int,
 ) -> EntryPicks:
-    cached = table.get_item(
-        Key={"pk": f"entry#{team_id}#gw#{gw}", "sk": "latest"}
-    ).get("Item")
-    if cached and _is_fresh(cached):
-        return EntryPicks.model_validate(cached["data"])
-
-    url = f"{FPL_BASE_URL}/entry/{team_id}/event/{gw}/picks/"
-    response = session.get(url, timeout=HTTP_TIMEOUT_SECONDS)
-    if response.status_code == 404:
-        raise PicksNotFound(team_id, gw)
-    response.raise_for_status()
-    picks = EntryPicks.model_validate(response.json())
-
-    now = time.time()
-    expires_at = int(now) + PICKS_TTL_SECONDS
-    table.put_item(
-        Item={
-            "pk": f"entry#{team_id}#gw#{gw}",
-            "sk": "latest",
-            "schema_version": SCHEMA_VERSION,
-            "fetched_at": int(now),
-            "expires_at": expires_at,
-            "ttl": expires_at,
-            "data": picks.model_dump(),
-        }
+    return _fetch_with_cache(
+        table, session,
+        pk=f"entry#{team_id}#gw#{gw}",
+        url=f"{FPL_BASE_URL}/entry/{team_id}/event/{gw}/picks/",
+        ttl_seconds=PICKS_TTL_SECONDS,
+        model=EntryPicks,
+        not_found=PicksNotFound(team_id, gw),
     )
-    return picks
 
 
 def _read_player_forms(table: Any) -> dict[int, dict[str, float | None]]:
@@ -449,7 +434,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             404, {"error": "entry not found", "team_id": team_id}
         )
     except requests.RequestException:
-        log.exception("FPL entry fetch failed for team %s", team_id)
+        log_upstream_failure(log, f"entry fetch for team {team_id}")
         return _response(502, {"error": "upstream error"})
 
     # FT derivation: walks history applying 25/26 banking rules. Falls

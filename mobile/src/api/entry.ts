@@ -21,7 +21,7 @@ export type EntryResponse = {
   schema_version: number;
   entry: Entry;
   fetched_at: number;
-  cache: 'hit' | 'miss';
+  cache: 'hit' | 'miss' | 'stale';
 };
 
 export class EntryNotFoundError extends Error {

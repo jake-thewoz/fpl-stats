@@ -10,9 +10,10 @@ flags for convenience), and the gameweek's points + bank/value snapshot.
 
 TTL handling mirrors /entry/{teamId}:
 
-- Logical freshness check via ``expires_at`` on every read, so stale items
-  are never served even if DDB hasn't swept them yet.
-- Physical ``ttl`` attribute for DDB's native TTL feature to eventually GC.
+- Logical freshness check via ``expires_at`` on every read. An expired copy
+  is served only when FPL fails, marked ``"cache": "stale"``.
+- Physical ``ttl`` attribute for DDB's native TTL feature, a week past
+  ``expires_at`` so a stale copy outlives an FPL block (``cache_aside``).
 
 Schema-version mismatches are treated as a cache miss and re-fetched — we can
 always recover from FPL directly.
@@ -29,6 +30,15 @@ from typing import Any
 import boto3
 import requests
 
+from cache_aside import (
+    CACHE_HIT,
+    CACHE_MISS,
+    CACHE_STALE,
+    is_fresh,
+    is_servable,
+    log_upstream_failure,
+    physical_ttl,
+)
 from fpl_session import make_fpl_session
 
 from schemas import SCHEMA_VERSION, EntryPicks
@@ -91,19 +101,6 @@ def _fetch_picks(
     return response.json()
 
 
-def _is_fresh(item: dict[str, Any]) -> bool:
-    if item.get("schema_version") != SCHEMA_VERSION:
-        return False
-    expires_at = item.get("expires_at")
-    if expires_at is None:
-        return False
-    try:
-        deadline = float(expires_at)
-    except (TypeError, ValueError):
-        return False
-    return time.time() < deadline
-
-
 def _ttl_seconds() -> int:
     raw = os.environ.get("PICKS_TTL_SECONDS")
     if raw is None:
@@ -131,7 +128,7 @@ def _put_cache(
             "fetched_at": int(now),
             "expires_at": expires_at,
             # `ttl` is the attribute DynamoDB's native TTL feature watches.
-            "ttl": expires_at,
+            "ttl": physical_ttl(expires_at),
             "data": picks.model_dump(),
         }
     )
@@ -194,14 +191,14 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     table = boto3.resource("dynamodb").Table(table_name)
 
     cached = table.get_item(Key=_cache_key(team_id, gw)).get("Item")
-    if cached and _is_fresh(cached):
+    if is_fresh(cached):
         return _response(
             200,
             _build_response_body(
                 cached["data"],
                 team_id,
                 gw,
-                cache="hit",
+                cache=CACHE_HIT,
                 fetched_at=cached.get("fetched_at"),
             ),
         )
@@ -215,7 +212,18 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             {"error": "picks not found", "team_id": team_id, "gameweek": gw},
         )
     except requests.RequestException:
-        log.exception("FPL picks fetch failed for team %s gw %s", team_id, gw)
+        log_upstream_failure(log, f"picks fetch for team {team_id} gw {gw}")
+        if is_servable(cached):
+            return _response(
+                200,
+                _build_response_body(
+                    cached["data"],
+                    team_id,
+                    gw,
+                    cache=CACHE_STALE,
+                    fetched_at=cached.get("fetched_at"),
+                ),
+            )
         return _response(502, {"error": "upstream error"})
 
     picks = EntryPicks.model_validate(raw)
@@ -228,7 +236,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             picks.model_dump(),
             team_id,
             gw,
-            cache="miss",
+            cache=CACHE_MISS,
             fetched_at=int(now),
         ),
     )

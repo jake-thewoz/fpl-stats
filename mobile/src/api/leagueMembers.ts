@@ -19,7 +19,7 @@ export type LeagueMembersResponse = {
   members: LeagueMember[];
   has_more: boolean;
   fetched_at: number;
-  cache: 'hit' | 'miss';
+  cache: 'hit' | 'miss' | 'stale';
 };
 
 export class LeagueNotFoundError extends Error {

@@ -20,11 +20,12 @@ then None.
 Cache-aside, mirroring /entry/{id}/gameweek/{gw}:
 
 - Cache key: pk=gameweek#{gw}#live, sk=latest
-- Logical freshness check via ``expires_at`` on every read so stale items
-  are never served.
+- Logical freshness check via ``expires_at`` on every read. An expired copy
+  is served only when FPL fails, marked ``"cache": "stale"``.
 - Expiry follows the match window: a short TTL while a match is live,
   the normal TTL otherwise, capped at the next kickoff.
-- Physical ``ttl`` attribute for DDB's native TTL feature (eventual GC).
+- Physical ``ttl`` attribute for DDB's native TTL feature, a week past
+  ``expires_at`` so a stale copy outlives an FPL block (``cache_aside``).
 - Schema-version mismatch treated as a miss; we can always recover from FPL.
 """
 from __future__ import annotations
@@ -41,6 +42,15 @@ from typing import Any, Iterable
 import boto3
 import requests
 
+from cache_aside import (
+    CACHE_HIT,
+    CACHE_MISS,
+    CACHE_STALE,
+    is_fresh,
+    is_servable,
+    log_upstream_failure,
+    physical_ttl,
+)
 from fpl_session import make_fpl_session
 from match_window import live_aware_expiry
 from schemas import SCHEMA_VERSION, GameweekLive, GameweekLiveElement
@@ -208,19 +218,6 @@ def _flatten_raw(
     return GameweekLive(elements=elements)
 
 
-def _is_fresh(item: dict[str, Any]) -> bool:
-    if item.get("schema_version") != SCHEMA_VERSION:
-        return False
-    expires_at = item.get("expires_at")
-    if expires_at is None:
-        return False
-    try:
-        deadline = float(expires_at)
-    except (TypeError, ValueError):
-        return False
-    return time.time() < deadline
-
-
 def _env_seconds(name: str, default: int) -> int:
     raw = os.environ.get(name)
     if raw is None:
@@ -249,7 +246,7 @@ def _put_cache(
             "schema_version": SCHEMA_VERSION,
             "fetched_at": int(now),
             "expires_at": expires_at,
-            "ttl": expires_at,
+            "ttl": physical_ttl(expires_at),
             "data": live.model_dump(),
         }
     )
@@ -280,10 +277,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     table = boto3.resource("dynamodb").Table(table_name)
 
     cached = table.get_item(Key=_cache_key(gw)).get("Item")
-    if cached and _is_fresh(cached):
+    if is_fresh(cached):
         return _response(200, _build_response_body(
             cached["data"], gw,
-            cache="hit",
+            cache=CACHE_HIT,
             fetched_at=cached.get("fetched_at"),
         ))
 
@@ -294,7 +291,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         log.info("FPL reports gameweek %s live data not found", gw)
         return _response(404, {"error": "gameweek not found", "gameweek": gw})
     except requests.RequestException:
-        log.exception("FPL gameweek live fetch failed for gw %s", gw)
+        log_upstream_failure(log, f"gameweek live fetch for gw {gw}")
+        if is_servable(cached):
+            return _response(200, _build_response_body(
+                cached["data"], gw,
+                cache=CACHE_STALE,
+                fetched_at=cached.get("fetched_at"),
+            ))
         return _response(502, {"error": "upstream error"})
 
     bonus: dict[int, int] | None
@@ -316,6 +319,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     return _response(200, _build_response_body(
         live.model_dump(), gw,
-        cache="miss",
+        cache=CACHE_MISS,
         fetched_at=int(now),
     ))

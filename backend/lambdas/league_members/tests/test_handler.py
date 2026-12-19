@@ -6,11 +6,13 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 os.environ.setdefault("CACHE_TABLE_NAME", "test-cache-table")
 
 import handler  # noqa: E402
 from handler import lambda_handler  # noqa: E402
+from cache_aside import STALE_GRACE_SECONDS, UPSTREAM_FAILURE_MARKER  # noqa: E402
 from schemas import SCHEMA_VERSION  # noqa: E402
 
 
@@ -171,7 +173,7 @@ def test_miss_fetches_flattens_and_caches(mock_table, patch_fetch, frozen_time):
     assert item["sk"] == "latest"
     assert item["schema_version"] == SCHEMA_VERSION
     assert item["expires_at"] == int(frozen_time) + handler.DEFAULT_TTL_SECONDS
-    assert item["ttl"] == item["expires_at"]
+    assert item["ttl"] == item["expires_at"] + STALE_GRACE_SECONDS
     # Cached `data` is the flat shape too — no stray new_entries /
     # last_updated_data / per-row id / event_total / last_rank.
     assert "new_entries" not in item["data"]
@@ -253,22 +255,6 @@ def test_404_from_fpl_returns_404(mock_table, patch_fetch, frozen_time):
     body = json.loads(result["body"])
     assert body["error"] == "league not found"
     assert body["league_id"] == LEAGUE_ID
-    mock_table.put_item.assert_not_called()
-
-
-# ---- Upstream failure --------------------------------------------------------
-
-
-def test_upstream_failure_returns_502(mock_table, patch_fetch, frozen_time):
-    import requests as _requests
-    mock_table.get_item.return_value = {}
-    patch_fetch.side_effect = _requests.ConnectionError("boom")
-
-    result = lambda_handler(_event(), None)
-
-    assert result["statusCode"] == 502
-    body = json.loads(result["body"])
-    assert body["error"] == "upstream error"
     mock_table.put_item.assert_not_called()
 
 
@@ -366,3 +352,54 @@ def test_invalid_env_var_falls_back_to_default(
 
     item = mock_table.put_item.call_args.kwargs["Item"]
     assert item["expires_at"] == int(frozen_time) + handler.DEFAULT_TTL_SECONDS
+
+
+# ---- Upstream failure: stale beats down (#217) ------------------------------
+
+
+def test_upstream_failure_serves_expired_copy(mock_table, patch_fetch, frozen_time):
+    cached = _cached_item(expires_at=frozen_time - 1)
+    mock_table.get_item.return_value = {"Item": cached}
+    patch_fetch.side_effect = requests.HTTPError("403 Forbidden")
+
+    result = lambda_handler(_event(), None)
+
+    assert result["statusCode"] == 200
+    body = json.loads(result["body"])
+    assert body["cache"] == "stale"
+    assert body["fetched_at"] == cached["fetched_at"]
+    mock_table.put_item.assert_not_called()
+
+
+def test_upstream_failure_without_cache_returns_502(mock_table, patch_fetch, frozen_time):
+    mock_table.get_item.return_value = {}
+    patch_fetch.side_effect = requests.ConnectionError("boom")
+
+    result = lambda_handler(_event(), None)
+
+    assert result["statusCode"] == 502
+    assert json.loads(result["body"])["error"] == "upstream error"
+    mock_table.put_item.assert_not_called()
+
+
+def test_upstream_failure_ignores_other_schema_copy(mock_table, patch_fetch, frozen_time):
+    mock_table.get_item.return_value = {
+        "Item": _cached_item(
+            expires_at=frozen_time - 1,
+            schema_version=SCHEMA_VERSION + 1,
+        ),
+    }
+    patch_fetch.side_effect = requests.ConnectionError("boom")
+
+    result = lambda_handler(_event(), None)
+
+    assert result["statusCode"] == 502
+
+
+def test_upstream_failure_logs_marker(mock_table, patch_fetch, frozen_time, caplog):
+    mock_table.get_item.return_value = {}
+    patch_fetch.side_effect = requests.ConnectionError("boom")
+
+    lambda_handler(_event(), None)
+
+    assert UPSTREAM_FAILURE_MARKER in caplog.text

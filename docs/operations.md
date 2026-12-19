@@ -89,14 +89,14 @@ Returns `StatusCode: 202` immediately; the log tail shows progress. Ctrl-C to st
 
 ## Alarms
 
-Five CloudWatch alarms on the Lambda `Errors` metric publish to SNS, which emails once **when an alarm enters ALARM**. It then stays quiet until it recovers. After any time away, check states rather than trusting a quiet inbox:
+Five CloudWatch alarms on the Lambda `Errors` metric, and one on failed FPL fetches, publish to SNS, which emails once **when an alarm enters ALARM**. It then stays quiet until it recovers. After any time away, check states rather than trusting a quiet inbox:
 
 ```bash
 aws cloudwatch describe-alarms --alarm-name-prefix FplStatsStack \
   --query "MetricAlarms[].[StateValue,AlarmName]" --output text
 ```
 
-All five should read `OK`.
+All six should read `OK`.
 
 | Alarm | Trips when |
 | --- | --- |
@@ -105,6 +105,7 @@ All five should read `OK`.
 | `AnalyzePlayerFormErrorsAlarm` | ≥ 1 error on 2 consecutive days |
 | `AnalyzePlayerXpV2ErrorsAlarm` | ≥ 1 error on 2 consecutive days |
 | `AnalyzeTransferSuggestionsErrorsAlarm` | ≥ 5 errors in 30 min |
+| `FplUpstreamFailuresAlarm` | ≥ 5 failed FPL fetches from the read routes in each of 2 consecutive 30-min windows (#217). The routes catch these and serve stale copies, so `Errors` never sees them. |
 
 Missing data counts as OK, so a job that stops being invoked entirely won't alarm. These alarms also only see crashes: a job that succeeds while writing stale data stays green, so the `computed_at` smoke test above is the real freshness check.
 
@@ -120,7 +121,7 @@ Common causes, roughly in order of how often they've happened:
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `403` from FPL | FPL blocking scripted traffic. Usually transient. | `make_fpl_session()` already retries; one bad window is ignored by the 2-of-2 alarms. Persistent 403s mean the User-Agent needs refreshing. |
+| `403` from FPL, `FplUpstreamFailure` in a read route's log | FPL blocking AWS egress. Has lasted hours. | 403s are not retried (retrying prolonged a block). Read routes serve stale copies meanwhile; only data never cached returns 502. If it lasts more than a day, try refreshing the User-Agent in `fpl_session.py`. |
 | `Task timed out` with low Max Memory Used | CPU starvation: Lambda CPU scales with memory | Raise `memorySize`, not `timeout`. See [performance](performance.md). |
 | Analyzer timing out after a season change | Stale rows inflating scans | Check the history row count (below) and that pruning ran. |
 | Intermittent "couldn't load" in the app, several tabs at once | Lambda throttling at the account concurrency limit | Check `Throttles` in CloudWatch and the concurrency quota (below). |

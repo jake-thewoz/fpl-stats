@@ -600,6 +600,52 @@ def test_picks_404_returns_404(mock_table):
     assert body["gameweek"] == 32
 
 
+@responses.activate
+def test_fpl_403_serves_expired_entry_and_picks(mock_table):
+    """FPL blocking us (#217) shouldn't break suggestions while an expired
+    copy of the entry and picks is still cached."""
+    def get_item(Key):
+        found = _ddb_get_item_default(Key)
+        if Key["pk"] in {"entry#12345", "entry#12345#gw#32"}:
+            found["Item"]["expires_at"] = int(time.time()) - 1
+        return found
+
+    mock_table.get_item.side_effect = get_item
+    for url in (
+        "https://fantasy.premierleague.com/api/entry/12345/",
+        "https://fantasy.premierleague.com/api/entry/12345/event/32/picks/",
+    ):
+        responses.get(url, status=403)
+
+    response = lambda_handler(_event(), None)
+
+    assert response["statusCode"] == 200
+    assert _body(response)["team_id"] == 12345
+    pk_writes = {call.kwargs["Item"]["pk"]
+                 for call in mock_table.put_item.call_args_list}
+    assert not pk_writes & {"entry#12345", "entry#12345#gw#32"}
+
+
+@responses.activate
+def test_fpl_403_without_cached_entry_returns_502(mock_table):
+    def get_item(Key):
+        if Key["pk"] == "entry#12345":
+            return {}
+        return _ddb_get_item_default(Key)
+
+    mock_table.get_item.side_effect = get_item
+    responses.get(
+        "https://fantasy.premierleague.com/api/entry/12345/",
+        status=403,
+    )
+
+    response = lambda_handler(_event(), None)
+
+    assert response["statusCode"] == 502
+    # Not retried: a block outlasts any retry and retries only prolong it.
+    assert len(responses.calls) == 1
+
+
 def test_horizon_query_param_caps_at_max(mock_table):
     body = _body(lambda_handler(_event(horizon=99), None))
     # MAX_HORIZON is 5 but only 3 GWs unfinished here -> clamped further.
