@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 import pytest
 
@@ -60,7 +60,18 @@ def _event(team_id: str | None = str(TEAM_ID)) -> dict:
 
 @pytest.fixture
 def mock_table():
+    """Tests set ``get_item.return_value`` for the entry's cache row; the
+    cached-fixtures row lives in ``table.fixtures_item`` (None: absent)."""
     table = MagicMock()
+    table.fixtures_item = None
+
+    def get_item(Key):
+        if Key["pk"] == "fpl#fixtures":
+            item = table.fixtures_item
+            return {} if item is None else {"Item": item}
+        return DEFAULT
+
+    table.get_item.side_effect = get_item
     resource = MagicMock()
     resource.Table.return_value = table
     with patch.object(handler.boto3, "resource", return_value=resource):
@@ -243,3 +254,37 @@ def test_invalid_env_var_falls_back_to_default(
 
     item = mock_table.put_item.call_args.kwargs["Item"]
     assert item["expires_at"] == int(frozen_time) + handler.DEFAULT_TTL_SECONDS
+
+
+# ---- Match-window expiry -----------------------------------------------------
+
+
+def _fixtures_item(kickoff_ts: float) -> dict:
+    from datetime import datetime, timezone
+    kickoff = datetime.fromtimestamp(kickoff_ts, tz=timezone.utc)
+    return {"data": [{
+        "id": 1, "kickoff_time": kickoff.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "team_h": 1, "team_a": 2, "finished": False,
+    }]}
+
+
+def test_live_match_uses_short_ttl(mock_table, patch_fetch, frozen_time):
+    mock_table.get_item.return_value = {}
+    mock_table.fixtures_item = _fixtures_item(frozen_time - 1800)
+    patch_fetch.return_value = RAW_ENTRY
+
+    lambda_handler(_event(), None)
+
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["expires_at"] == int(frozen_time) + handler.DEFAULT_LIVE_TTL_SECONDS
+
+
+def test_expiry_is_capped_at_next_kickoff(mock_table, patch_fetch, frozen_time):
+    mock_table.get_item.return_value = {}
+    mock_table.fixtures_item = _fixtures_item(frozen_time + 300)
+    patch_fetch.return_value = RAW_ENTRY
+
+    lambda_handler(_event(), None)
+
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["expires_at"] == int(frozen_time) + 300

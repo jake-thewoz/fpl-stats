@@ -62,6 +62,7 @@ export function poolRows(
     isCaptain: false,
     isViceCaptain: false,
     gwPoints: null,
+    gwStats: null,
   }));
 }
 
@@ -73,5 +74,22 @@ function toMyTeamRow(s: KnownPlayerEntry, sources: JoinSources): MyTeamRow {
     isCaptain: s.pick.is_captain,
     isViceCaptain: s.pick.is_vice_captain,
     gwPoints: s.gwPoints,
+    gwStats: s.gwStats,
   };
+}
+
+/** The gameweek part of a List-view row's sub-line: points, then minutes
+ *  played and any bonus still to be confirmed, e.g.
+ *  `['8 GW pts', "67'", '+2 bonus']`. Minutes and bonus appear once the
+ *  player has played. */
+export function gameweekSubline(row: Pick<MyTeamRow, 'gwPoints' | 'gwStats'>): string[] {
+  const parts: string[] = [];
+  if (row.gwPoints != null) parts.push(`${row.gwPoints} GW pts`);
+  const stats = row.gwStats;
+  if (stats != null && stats.minutes > 0) {
+    parts.push(`${stats.minutes}'`);
+    const pending = stats.provisional_bonus ?? 0;
+    if (pending > 0) parts.push(`+${pending} bonus`);
+  }
+  return parts;
 }

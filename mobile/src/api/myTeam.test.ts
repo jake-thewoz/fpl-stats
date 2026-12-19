@@ -4,7 +4,7 @@ import {
   type EntryGameweekResponse,
   type Pick,
 } from './entryGameweek';
-import type { GameweekLiveResponse } from './gameweekLive';
+import type { GameweekLiveElement, GameweekLiveResponse } from './gameweekLive';
 import {
   assembleMyTeam,
   FREE_HIT_CHIP,
@@ -126,18 +126,46 @@ function picksResponse(
   };
 }
 
+function liveElement(
+  id: number,
+  totalPoints: number,
+  minutes: number,
+  overrides: Partial<GameweekLiveElement> = {},
+): GameweekLiveElement {
+  return {
+    id,
+    total_points: totalPoints,
+    minutes,
+    goals_scored: 0,
+    assists: 0,
+    clean_sheets: 0,
+    goals_conceded: 0,
+    own_goals: 0,
+    penalties_saved: 0,
+    penalties_missed: 0,
+    yellow_cards: 0,
+    red_cards: 0,
+    saves: 0,
+    bonus: 0,
+    bps: 0,
+    defensive_contribution_points: 0,
+    in_dreamteam: false,
+    provisional_bonus: 0,
+    ...overrides,
+  };
+}
+
 const LIVE: GameweekLiveResponse = {
   schema_version: 1,
   gameweek: GAMEWEEK,
   fetched_at: 0,
   cache: 'hit',
   elements: [
-    { id: HAALAND_ID, total_points: HAALAND_POINTS, minutes: HAALAND_MINUTES },
-    {
-      id: BENCH_PLAYER_ID,
-      total_points: BENCH_PLAYER_POINTS,
-      minutes: BENCH_PLAYER_MINUTES,
-    },
+    liveElement(HAALAND_ID, HAALAND_POINTS, HAALAND_MINUTES, {
+      goals_scored: 1,
+      provisional_bonus: 3,
+    }),
+    liveElement(BENCH_PLAYER_ID, BENCH_PLAYER_POINTS, BENCH_PLAYER_MINUTES),
   ],
 };
 
@@ -176,6 +204,8 @@ describe('assembleMyTeam', () => {
     expect(captain?.gwPointsRaw).toBe(HAALAND_POINTS);
     expect(captain?.gwPoints).toBe(HAALAND_POINTS * CAPTAIN_MULTIPLIER);
     expect(captain?.minutes).toBe(HAALAND_MINUTES);
+    expect(captain?.gwStats?.goals_scored).toBe(1);
+    expect(captain?.gwStats?.provisional_bonus).toBe(3);
     expect(captain?.isStarter).toBe(true);
     expect(bench?.isStarter).toBe(false);
   });

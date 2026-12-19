@@ -23,7 +23,7 @@ How FPL Stats is put together, as of October 2026 (after PR #213). For the click
 Three principles hold throughout:
 
 1. **The app only talks to our API.** FPL rate-limits and 403s anything that looks scripted, so every FPL call happens server-side through `make_fpl_session()` (browser User-Agent plus retries) in the shared layer.
-2. **Shared data is precomputed; per-team data is cached on demand.** Players, fixtures, form and xP are written by schedules and read straight from DynamoDB. A manager's entry, picks and leagues are fetched from FPL on a cache miss and kept for 30 minutes.
+2. **Shared data is precomputed; per-team data is cached on demand.** Players, fixtures, form and xP are written by schedules and read straight from DynamoDB. A manager's entry, picks and leagues are fetched from FPL on a cache miss and kept for 30 minutes. The two that move during matches, the entry (GW points, live rank) and gameweek live points, are kept for 60 seconds while a match is live, and otherwise never past the next kickoff (`match_window.cache_expiry`, #182).
 3. **Stale beats down.** If an ingest fails, the read routes keep serving the last good cache. Alarms tell you; users don't notice.
 
 ## Infrastructure
@@ -71,10 +71,10 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 | `fpl#player_history#{id}` | `gw#{round:03d}#fixture#{fixture}`, `season_summary#{season}` | `ingest_player_history` | xP analyzer, transfers, offline fit scripts | weekly |
 | `analytics#player_form` | `{player_id}` | `analyze_player_form` | `analytics_player_form`, transfers | daily |
 | `analytics#player_xp_v2` | `{player_id}` | `analyze_player_xp_v2` | `analytics_players_xp`, transfers | daily |
-| `entry#{teamId}` | `latest` | `entry`, transfers | same | TTL 30 min |
+| `entry#{teamId}` | `latest` | `entry`, transfers | same | TTL 30 min; 60 s while a match is live |
 | `entry#{teamId}#gw#{gw}` | `latest` | `entry_gameweek`, transfers | same | TTL 30 min |
 | `entry#{teamId}#history` | `latest` | transfers | transfers | TTL 30 min |
-| `gameweek#{gw}#live` | `latest` | `gameweek_live` | `gameweek_live` | TTL 30 min |
+| `gameweek#{gw}#live` | `latest` | `gameweek_live` | `gameweek_live` | TTL 30 min; 60 s while a match is live |
 | `league#{leagueId}` | `latest` | `league_members` | `league_members` | TTL 30 min |
 
 Things worth knowing:
@@ -102,7 +102,7 @@ All routes are `GET`. Lambdas marked **cache-aside** call FPL on a miss; the res
 | `/players/stats` | `players_stats` | cache only | Players and My Team extra columns |
 | `/entry/{teamId}` | `entry` | cache-aside, 15 s timeout | My Team, Players, Friends |
 | `/entry/{teamId}/gameweek/{gw}` | `entry_gameweek` | cache-aside, 15 s | My Team, Players, Friend Team |
-| `/gameweek/{gw}/live` | `gameweek_live` | cache-aside, 15 s | My Team, Players, Friend Team |
+| `/gameweek/{gw}/live` | `gameweek_live` | cache-aside, 15 s | My Team, Players, Friend Team. Per player: points, minutes, match events (goals, assists, clean sheets, cards, saves, defensive contributions), bonus, BPS, Dream Team, and the provisional bonus worked out from each unconfirmed fixture's BPS (from FPL's `/fixtures/?event={gw}`, not inside `total_points`) |
 | `/league/{leagueId}/members` | `league_members` | cache-aside, 15 s | Friends → Import league |
 | `/analytics/player/{id}/form` | `analytics_player_form` | cache only | nothing in the app yet |
 | `/analytics/players/xp` | `analytics_players_xp` | cache only | xP column on My Team and Players, suggested lineup |

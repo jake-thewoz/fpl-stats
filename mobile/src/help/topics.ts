@@ -62,7 +62,7 @@ const GAMEWEEK_BANNER_SECTION: HelpSection = {
     {
       term: 'Live',
       meaning:
-        'During a gameweek it shows how many matches have been played. Tap it for the full fixture list. Live points refresh roughly every 30 minutes.',
+        'During a gameweek it shows how many matches have been played. Tap it for the full fixture list. While a match is on, live points refresh about every minute.',
     },
   ],
 };

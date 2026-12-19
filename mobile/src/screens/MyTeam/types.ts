@@ -1,3 +1,4 @@
+import type { GameweekLiveElement } from '../../api/gameweekLive';
 import type { JoinedPlayer } from '../../players/types';
 
 /** Per-row decoration data that's My-Team-specific (captain/bench/this
@@ -13,4 +14,7 @@ export type MyTeamRow = JoinedPlayer & {
   /** This GW's points: raw × multiplier for starters (captain
    *  doubled), raw for the bench. null when live data hasn't arrived. */
   gwPoints: number | null;
+  /** This GW's live stats (minutes, goals, bonus, ...); null when live
+   *  data hasn't arrived or the row isn't in the squad. */
+  gwStats: GameweekLiveElement | null;
 };

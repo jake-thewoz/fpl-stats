@@ -5,7 +5,7 @@ import {
   type EntryGameweekResponse,
   type Pick,
 } from './entryGameweek';
-import type { GameweekLiveResponse } from './gameweekLive';
+import type { GameweekLiveElement, GameweekLiveResponse } from './gameweekLive';
 import type { Player, PlayersResponse } from './players';
 
 export const FREE_HIT_CHIP = 'freehit';
@@ -26,6 +26,9 @@ export type SquadEntry = {
   // does, rather than the 0 they contribute.
   gwPoints: number | null;
   minutes: number | null;
+  /** The player's live stats this gameweek (goals, bonus, cards, ...),
+   *  or null when live data hasn't arrived. */
+  gwStats: GameweekLiveElement | null;
   isStarter: boolean;
 };
 
@@ -119,10 +122,8 @@ export function assembleMyTeam(sources: MyTeamSources): MyTeamData | undefined {
   // If live data failed (e.g. pre-kickoff 404), we still render the squad
   // — GW points just come through as null and the UI shows "—".
   if (!isSettled(sources.live)) return undefined;
-  const livePointsById = new Map<number, { points: number; minutes: number }>();
-  for (const el of sources.live.data?.elements ?? []) {
-    livePointsById.set(el.id, { points: el.total_points, minutes: el.minutes });
-  }
+  const liveById = new Map<number, GameweekLiveElement>();
+  for (const el of sources.live.data?.elements ?? []) liveById.set(el.id, el);
 
   const picks = picksResponse.entry;
 
@@ -155,14 +156,15 @@ export function assembleMyTeam(sources: MyTeamSources): MyTeamData | undefined {
   for (const p of players) playersById.set(p.id, p);
 
   const squad: SquadEntry[] = squadPicks.map((pick) => {
-    const live = livePointsById.get(pick.element);
-    const raw = live?.points ?? null;
+    const live = liveById.get(pick.element);
+    const raw = live?.total_points ?? null;
     return {
       pick,
       player: playersById.get(pick.element) ?? null,
       gwPointsRaw: raw,
       gwPoints: raw == null ? null : displayedPoints(raw, pick.multiplier),
       minutes: live?.minutes ?? null,
+      gwStats: live ?? null,
       isStarter: pick.position <= STARTING_XI_SIZE,
     };
   });

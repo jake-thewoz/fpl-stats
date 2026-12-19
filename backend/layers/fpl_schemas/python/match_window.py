@@ -104,3 +104,42 @@ def get_match_window(
 
     fixtures = [Fixture.model_validate(f) for f in item["data"]]
     return compute_match_window(fixtures, resolved_now)
+
+
+def cache_expiry(
+    window: MatchWindow,
+    now: datetime,
+    idle_ttl_seconds: int,
+    live_ttl_seconds: int,
+) -> int:
+    """When a cached copy of live-moving FPL data should expire, as epoch
+    seconds.
+
+    While a match is live, points and ranks move every minute, so the
+    short ``live_ttl_seconds`` applies. Otherwise ``idle_ttl_seconds``
+    applies, capped at the next kickoff, so a copy cached just before a
+    match isn't served stale for most of that match's opening half hour.
+    """
+    now_ts = int(now.timestamp())
+    if window.is_live:
+        return now_ts + live_ttl_seconds
+    expiry = now_ts + idle_ttl_seconds
+    if window.next_kickoff is not None:
+        expiry = min(expiry, max(now_ts, int(window.next_kickoff.timestamp())))
+    return expiry
+
+
+def live_aware_expiry(
+    table: Any,
+    now: datetime,
+    idle_ttl_seconds: int,
+    live_ttl_seconds: int,
+) -> int:
+    """``cache_expiry`` for the cached fixtures in ``table``. Falls back to
+    the idle TTL when no fixtures are cached yet, so a read API never
+    fails for want of the ingest's output."""
+    try:
+        window = get_match_window(table, now)
+    except FixturesCacheMissing:
+        return int(now.timestamp()) + idle_ttl_seconds
+    return cache_expiry(window, now, idle_ttl_seconds, live_ttl_seconds)

@@ -237,6 +237,8 @@ export class FplStatsStack extends cdk.Stack {
       environment: {
         CACHE_TABLE_NAME: cacheTable.tableName,
         ENTRY_TTL_SECONDS: '1800',
+        // While a match is live: GW points and live rank move by the minute.
+        ENTRY_LIVE_TTL_SECONDS: '60',
       },
       timeout: cdk.Duration.seconds(15),
       layers: [fplSchemasLayer],
@@ -259,10 +261,11 @@ export class FplStatsStack extends cdk.Stack {
     const gameweekLiveFn = new FplPythonFunction(this, 'GameweekLive', {
       name: 'gameweek_live',
       description:
-        'Read API — cache-aside GET /gameweek/{gw}/live (per-player points + minutes).',
+        'Read API — cache-aside GET /gameweek/{gw}/live (per-player points, minutes, match events, provisional bonus).',
       environment: {
         CACHE_TABLE_NAME: cacheTable.tableName,
         GAMEWEEK_LIVE_TTL_SECONDS: '1800',
+        GAMEWEEK_LIVE_LIVE_TTL_SECONDS: '60',
       },
       timeout: cdk.Duration.seconds(15),
       layers: [fplSchemasLayer],
