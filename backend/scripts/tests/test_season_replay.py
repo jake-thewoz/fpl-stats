@@ -10,6 +10,7 @@ from replay_chips import (
     CHIP_WINDOWS_BY_SEASON,
     ScheduledChips,
     SimpleRules,
+    WildcardIndicator,
     best_chip_schedule,
     chip_gains,
 )
@@ -557,3 +558,38 @@ def test_report_says_whether_injury_flags_were_used(injury_flags, header, note):
     assert header in report
     assert f"- {note}" in report
 
+
+
+class TestWildcardIndicator:
+    """The good pool (1-10) is built at GW1; from GW4 the rest (11-20)
+    are predicted at 5 a week against 1, so a wildcard then gains 32 a
+    week: seven starters at 4 more each and the captain's 4 again."""
+
+    SWITCH_GAMEWEEK = 4
+    LATE_SCORE = 5.0
+    WINDOW = (ChipWindow(WILDCARD, 2, 6),)
+
+    @classmethod
+    def _scorer(cls, season: SeasonData, as_of_gw: int, horizon: int) -> Scores:
+        def score(player_id: int, gameweek: int) -> float:
+            late = gameweek >= cls.SWITCH_GAMEWEEK
+            if player_id <= 10:
+                return 1.0 if late else 2.0
+            return cls.LATE_SCORE if late else 1.0
+        return {p: {g: score(p, g) for g in range(as_of_gw, as_of_gw + horizon)}
+                for p in POSITION_BY_PLAYER}
+
+    def _run(self, threshold: float):
+        config = replace(CONFIG, transfer_policy=None, chip_windows=self.WINDOW)
+        policy = WildcardIndicator(threshold=threshold, transfer_policy=lambda state: (),
+                                   config=config)
+        season = _season({}, last_gameweek=LONG_SEASON_LAST_GAMEWEEK)
+        return run_replay(season, self._scorer, replace(config, chip_policy=policy))
+
+    def test_plays_the_first_week_the_gain_reaches_the_threshold(self):
+        result = self._run(threshold=30)
+        assert result.chips_played == {self.SWITCH_GAMEWEEK: WILDCARD}
+        assert result.gameweeks[-1].squad == frozenset(range(11, 21))
+
+    def test_plays_it_in_the_last_week_rather_than_waste_it(self):
+        assert self._run(threshold=33).chips_played == {self.WINDOW[0].last_gameweek: WILDCARD}
