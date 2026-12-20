@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '../../components/Text';
 import { useQuery } from '@tanstack/react-query';
@@ -8,6 +15,7 @@ import { useQueryState, useRefetchStaleOnFocus } from '../../hooks/useQueryState
 import { indexUpcomingFixtures } from '../../fixtures/upcoming';
 import {
   fixturesUpcomingQuery,
+  gameweekCurrentQuery,
   playerStatsQuery,
   playersQuery,
   playersXpQuery,
@@ -25,7 +33,6 @@ import { FilterButton } from '../../components/FilterButton';
 import { FilterDialog } from '../../components/FilterDialog';
 import { PlayerListTable } from '../../components/PlayerListTable';
 import { QuickFilterBar } from '../../components/QuickFilterBar';
-import { SegmentedControl, type SegmentOption } from '../../components/SegmentedControl';
 import {
   FIELD_DEFS,
   gameweeksPlayedBefore,
@@ -45,6 +52,8 @@ import { quickFilterChipIds } from '../../players/quickFilters';
 import type { FieldKey } from '../../players/types';
 import { moveColumn } from '../../players/views';
 import type { MyTeamScreenProps } from '../../navigation/types';
+import { TabHeaderActions } from '../../navigation/stacks/headerOptions';
+import { HelpButton } from '../../help/HelpButton';
 import {
   DEFAULT_MY_TEAM_VIEW,
   getMyTeamView,
@@ -63,20 +72,16 @@ import {
   squadBudget,
   squadRows,
 } from './rows';
+import { PitchSheets, type PitchSheet } from './PitchSheets';
 import { PitchView } from './PitchView';
 import { decorateLineup } from './tileDecor';
 import { makeStyles } from './styles';
 import { DEFAULT_LINEUP_METRIC, suggestLineup, type LineupMetric } from './suggestLineup';
 import type { MyTeamRow } from './types';
+import { ViewSwitch } from './ViewSwitch';
 import { buildWildcard, DEFAULT_WILDCARD_METRIC, type WildcardMetric } from './wildcard';
 
 type Props = MyTeamScreenProps;
-
-const VIEW_OPTIONS: readonly SegmentOption<MyTeamView>[] = [
-  { value: 'pitch', label: 'Pitch' },
-  { value: 'list', label: 'List' },
-  { value: 'gameweeks', label: 'Gameweeks' },
-];
 
 /** My Team's quick filters: a fifteen-man squad needs only position. */
 const QUICK_FILTER_SET = 'position';
@@ -96,6 +101,7 @@ export default function MyTeamScreen({ navigation, route }: Props) {
   return (
     <MyTeamContent
       teamId={teamId}
+      navigation={navigation}
       request={route.params}
       onRequestHandled={onRequestHandled}
     />
@@ -104,10 +110,12 @@ export default function MyTeamScreen({ navigation, route }: Props) {
 
 function MyTeamContent({
   teamId,
+  navigation,
   request,
   onRequestHandled,
 }: {
   teamId: string;
+  navigation: Props['navigation'];
   /** Another screen asking for a lineup, e.g. the Plan tab's wildcard. */
   request: Props['route']['params'];
   onRequestHandled: () => void;
@@ -122,6 +130,9 @@ function MyTeamContent({
   const statsQuery = useQuery(playerStatsQuery());
   // Same cache useMyTeam already fills; the wildcard view picks from it.
   const playersPoolQuery = useQuery(playersQuery());
+  // The fixtures the points sheet labels lines with; the provider already
+  // keeps this fresh for the whole app.
+  const gameweekCurrent = useQuery(gameweekCurrentQuery()).data;
   useRefetchStaleOnFocus([fixturesQuery, statsQuery]);
   const myTeamData = myTeamQuery.data;
   const xpResp = xpQuery.data;
@@ -172,6 +183,19 @@ function MyTeamContent({
     setView(next);
     setMyTeamView(next);
   }, []);
+  // The view switch lives in the header, beside help, so the space above
+  // the pitch is left for the lineup.
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <TabHeaderActions>
+          <ViewSwitch value={view} onChange={onChangeView} />
+          <HelpButton topic="myTeam" />
+        </TabHeaderActions>
+      ),
+    });
+  }, [navigation, view, onChangeView]);
+  const [sheet, setSheet] = useState<PitchSheet | null>(null);
 
   const showGrid = view === 'gameweeks';
   const activeSort = showGrid ? gridSort : sort;
@@ -273,6 +297,12 @@ function MyTeamContent({
 
   const { myTeam, xpGameweek, fixtureGameweeks } = state.data;
   const showTable = view !== 'pitch';
+  // Only this gameweek's fixtures label the points sheet.
+  const sheetFixtures =
+    gameweekCurrent?.gameweek != null && gameweekCurrent.gameweek.id === myTeam.gameweek
+      ? gameweekCurrent.fixtures
+      : [];
+  const showingYours = !showWildcard && !showSuggestion;
 
   return (
     <View style={styles.container}>
@@ -287,14 +317,11 @@ function MyTeamContent({
       {myTeam.picks?.active_chip === FREE_HIT_CHIP ? (
         <FreeHitBanner showingPersistentSquad={myTeam.showingPersistentSquad} />
       ) : null}
-      <View style={styles.controlBar}>
-        <SegmentedControl options={VIEW_OPTIONS} value={view} onChange={onChangeView} />
-      </View>
       {/* Filters shape the list and grid only; the pitch always shows the
           full fifteen. Columns are picked from the header menu: a third
           view leaves no room for a Columns button. */}
       {showTable ? (
-        <>
+        <View style={styles.tableControls}>
           <QuickFilterBar
             filters={filters}
             onChange={setFilters}
@@ -316,7 +343,7 @@ function MyTeamContent({
             onChange={setFilters}
             hidden={quickChips}
           />
-        </>
+        </View>
       ) : null}
       {view === 'pitch' ? (
         rows.length === 0 ? (
@@ -356,10 +383,25 @@ function MyTeamContent({
                     ? metricStat
                     : gameweekPointsStat
               }
-              // Live decorations belong to the lineup being played only.
-              decor={showWildcard || showSuggestion ? undefined : pickedDecor}
+              // Live decorations, the points sheet and its key belong to
+              // the lineup being played only.
+              decor={showingYours ? pickedDecor : undefined}
+              onPressPlayer={
+                showingYours ? (slot) => setSheet({ kind: 'player', slot }) : undefined
+              }
+              onOpenKey={
+                showingYours ? () => setSheet({ kind: 'key', from: null }) : undefined
+              }
               refreshing={refreshing}
               onRefresh={onRefresh}
+            />
+            <PitchSheets
+              sheet={showingYours ? sheet : null}
+              onChange={setSheet}
+              lineup={pickedLineup}
+              decor={pickedDecor}
+              fixtures={sheetFixtures}
+              activeChip={myTeam.picks?.active_chip}
             />
           </>
         )

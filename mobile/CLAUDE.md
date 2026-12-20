@@ -81,6 +81,7 @@ New modal dialogs compose these primitives:
 - **`CheckRow`** — checkbox row primitive with optional `hint` line.
 - **`ActionRow`** — a row that runs an action (optional muted `detail`, `destructive` coral label), e.g. the column menu.
 - **`Section`** — uppercase title + optional hint paragraph + body block with hairline borders.
+- **`BottomSheet`** — a sheet over the screen for detail about something on it (My Team's points breakdown, pitch key, lineup details): scrim, grab handle, title or custom header, optional `leading` (e.g. `SheetBackButton`), scrolling body. Use it instead of `DialogShell` when there's nothing to confirm.
 
 `DialogShell` is scroll-agnostic: dialogs that need to scroll wrap their body content in a `ScrollView` themselves. Examples: `FilterDialog.tsx`, `ColumnPickerDialog.tsx`, `PositionFilterDialog.tsx` — each is a focused body wrapped in `<DialogShell>`.
 
