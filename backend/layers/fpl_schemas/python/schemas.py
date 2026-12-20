@@ -368,6 +368,23 @@ class EntryFullHistory(BaseModel):
     chips: list[EntryChip] = []
 
 
+class ExplainStat(BaseModel):
+    """One scoring line from FPL's per-fixture ``explain``: e.g. 2 goals
+    worth 10 points. FPL omits zero-point stats other than minutes."""
+
+    identifier: str
+    value: int = 0
+    points: int = 0
+
+
+class FixtureExplain(BaseModel):
+    """How a player's points in one fixture were made up. A double
+    gameweek has two of these."""
+
+    fixture: int
+    stats: list[ExplainStat] = Field(default_factory=list)
+
+
 class GameweekLiveElement(BaseModel):
     """Per-player live stats for a gameweek: points, minutes and the match
     events My Team draws under each player. Everything past ``minutes`` has
@@ -398,6 +415,10 @@ class GameweekLiveElement(BaseModel):
     # hasn't added yet: NOT inside ``total_points``. 0 once it's confirmed;
     # None when the fixtures couldn't be read to work it out.
     provisional_bonus: int | None = None
+    # FPL's own per-fixture scoring breakdown, passed through so the app's
+    # points sheet shows exactly what FPL counted. Empty on rows cached
+    # before it existed.
+    explain: list[FixtureExplain] = Field(default_factory=list)
 
 
 class GameweekLive(BaseModel):
