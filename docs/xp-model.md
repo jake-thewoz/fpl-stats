@@ -17,6 +17,7 @@ For each player, the model produces:
 
 - A **single-GW total** for the immediate-next gameweek (used by the xP column).
 - A **per-GW breakdown** across the next 5 gameweeks (used by transfer suggestions, which sums any subset the user requests via `?horizon=N`, default 3, max 5).
+- A **chip series** (`horizon_chip_xp_by_gw`): the same breakdown with each later week multiplied by how a player's minutes tend to drift, by his play rate now (`minutes_drift.py`, #308). Regulars fade by about 10% over 5 weeks; fringe players come back. It is used only to rank chip weeks, and skipped for flagged players, whose xP already recovers toward their play rate.
 
 Both are stored as Decimals on a single DDB row per player at
 `pk = analytics#player_xp_v2, sk = <player_id>`. The single-GW total

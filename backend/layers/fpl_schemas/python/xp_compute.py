@@ -160,6 +160,13 @@ def minutes_probability_with_selection(
     )
 
 
+def has_availability_flag(status: str | None, chance_of_playing: int | None) -> bool:
+    """FPL doubts the player: not available, or a chance below 100."""
+    return status != AVAILABLE_STATUS or (
+        chance_of_playing is not None and chance_of_playing < FULL_CHANCE_OF_PLAYING
+    )
+
+
 def minutes_probability_from_flag(
     *,
     status: str | None,

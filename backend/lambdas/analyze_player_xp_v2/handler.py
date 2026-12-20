@@ -63,8 +63,10 @@ from compute import (
 from ddb_prune import prune_partition, sort_keys_in_partition
 from match_window import get_match_window
 from schemas import SCHEMA_VERSION, Bootstrap, Fixture, PlayerHistoryRow, utc_now
+from minutes_drift import minutes_drift
 from xp_compute import (
     fixtures_in_gw_for_team,
+    has_availability_flag,
     minutes_probability_with_selection,
     upcoming_gameweek_ids,
 )
@@ -346,6 +348,17 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 str(h_gw): _to_ddb_number(comp.total)
                 for h_gw, comp in horizon_components.items()
             }
+            # For ranking chip weeks only (#308): later weeks drift with
+            # the play rate. A flagged player's xP already recovers
+            # toward his play rate, so his series is left as it is.
+            flagged = has_availability_flag(player.status, player.chance_of_playing_next_round)
+            chip_xp_by_gw = {
+                str(h_gw): _to_ddb_number(
+                    comp.total if flagged
+                    else comp.total * minutes_drift(play_rate, offset)
+                )
+                for offset, (h_gw, comp) in enumerate(sorted(horizon_components.items()))
+            }
 
             batch.put_item(Item={
                 "pk": PLAYER_XP_PK,
@@ -371,6 +384,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 # int keys back from the map.
                 "horizon_gw_ids": list(horizon_gw_ids),
                 "horizon_xp_by_gw": horizon_xp_by_gw,
+                "horizon_chip_xp_by_gw": chip_xp_by_gw,
             })
             written += 1
             written_sort_keys.add(str(player.id))

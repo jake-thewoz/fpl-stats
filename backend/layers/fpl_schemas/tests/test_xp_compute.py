@@ -7,6 +7,7 @@ import pytest
 from xp_compute import (
     current_and_next_gameweek,
     fixtures_in_gw_for_team,
+    has_availability_flag,
     minutes_probability,
     minutes_probability_from_flag,
     minutes_probability_with_selection,
@@ -307,3 +308,12 @@ def test_minutes_probability_from_flag(status, chance, play_rate, expected):
         status=status, chance_of_playing=chance, season_play_rate=play_rate,
     ) == pytest.approx(expected)
 
+
+
+@pytest.mark.parametrize(
+    ("status", "chance", "flagged"),
+    [("a", None, False), ("a", 100, False), ("a", 75, True), ("d", 50, True),
+     ("i", 0, True), ("s", None, True), (None, None, True)],
+)
+def test_has_availability_flag(status, chance, flagged):
+    assert has_availability_flag(status, chance) is flagged
