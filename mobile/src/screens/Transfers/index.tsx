@@ -26,6 +26,7 @@ import { SuggestionsList } from './SuggestionsList';
 import { TransferFilterDialog, type Position } from './TransferFilterDialog';
 import { makeStyles } from './styles';
 import { ChipsView } from './Chips';
+import { WILDCARD_INDICATOR_METRIC } from '../../chips/wildcard';
 
 // Android needs LayoutAnimation explicitly enabled. Once-per-app call,
 // safe to leave at module scope — the runtime guards against re-enable.
@@ -93,7 +94,15 @@ export default function TransfersScreen({ navigation }: TransfersScreenProps) {
         <SegmentedControl options={PLAN_SEGMENTS} value={segment} onChange={setSegment} />
       </View>
       {segment === 'chips' ? (
-        <ChipsView teamId={teamId} />
+        <ChipsView
+          teamId={teamId}
+          onOpenWildcard={() =>
+            navigation.getParent()?.navigate('MyTeamTab', {
+              screen: 'MyTeam',
+              params: { lineup: 'wildcard', wildcardMetric: WILDCARD_INDICATOR_METRIC },
+            })
+          }
+        />
       ) : (
         <TransfersSegment
           teamId={teamId}

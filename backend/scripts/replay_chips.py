@@ -5,6 +5,9 @@ policies that decide which chip, if any, to play each gameweek.
 - ``SimpleRules``: bench boost when the squad has the most fixtures in
   view, triple captain when the likely captain plays twice, free hit
   when the squad has the fewest fixtures, wildcard at a fixed week.
+- ``WildcardIndicator``: the wildcard alone, played the first week its
+  predicted gain over this week's transfers reaches a threshold; the
+  replay picks the app's "worth it" line with it (#311).
 - ``best_chip_schedule``: the ``hindsight_chips`` ceiling. It knows the
   actual points, so it is a measure of what timing could be worth, not
   a strategy anyone can follow.
@@ -17,8 +20,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, replace
+from compute import HIT_COST_POINTS
 from season_data import SeasonData
 from season_replay import (
+    CAPTAIN_MULTIPLIER,
     BENCH_BOOST,
     FREE_HIT,
     TRIPLE_CAPTAIN,
@@ -29,7 +34,11 @@ from season_replay import (
     SQUAD_CHIPS,
     ReplayResult,
     Scorer,
+    TransferPolicy,
+    apply_transfers,
     archive_player,
+    pick_lineup,
+    rebuild_squad,
     run_replay,
 )
 
@@ -169,6 +178,57 @@ class SimpleRules:
             if window.last_gameweek - state.gameweek + 1 <= waiting:
                 return chip
         return None
+
+
+def squad_horizon_value(state: ChipState, squad: frozenset[int], horizon: int) -> float:
+    """Predicted points of ``squad``'s best XI over the next ``horizon``
+    weeks, the captain counted twice: one XI picked on the weeks'
+    total, as the app rates a wildcard squad by xP over 3 or 5 weeks."""
+    weeks = range(state.gameweek, state.gameweek + horizon)
+    total_by_player = {
+        player_id: sum(state.scores.get(player_id, {}).get(week, 0.0) for week in weeks)
+        for player_id in squad
+    }
+    lineup = pick_lineup(squad=squad, score_by_player=total_by_player,
+                         position_by_player=state.season.position_by_player, rules=state.rules)
+    return (sum(total_by_player[p] for p in lineup.starters)
+            + total_by_player[lineup.captain] * (CAPTAIN_MULTIPLIER - 1))
+
+
+def wildcard_gain(state: ChipState, transfer_policy: TransferPolicy, config: ReplayConfig) -> float:
+    """Predicted points a wildcard adds over ``config.horizon`` weeks: the
+    best squad the money buys, against the squad after the transfers
+    ``transfer_policy`` would make this week, less their hits."""
+    transfer_state = state.transfer_state()
+    moves = transfer_policy(transfer_state)
+    after_transfers, _ = apply_transfers(transfer_state, moves, config.rules)
+    hits = max(0, len(moves) - state.free_transfers) * HIT_COST_POINTS
+    wildcard_squad, _ = rebuild_squad(
+        state.season, state.gameweek, state.scores, state.purchase_price_by_player,
+        state.bank, config, horizon=config.horizon,
+    )
+    return (squad_horizon_value(state, frozenset(wildcard_squad), config.horizon)
+            - squad_horizon_value(state, frozenset(after_transfers), config.horizon) + hits)
+
+
+@dataclass(frozen=True)
+class WildcardIndicator:
+    """Plays the wildcard the first week ``wildcard_gain`` reaches
+    ``threshold``, or in its window's last week so it isn't wasted. No
+    other chips: it isolates what the threshold is worth."""
+
+    threshold: float
+    transfer_policy: TransferPolicy
+    config: ReplayConfig
+
+    def __call__(self, state: ChipState) -> str | None:
+        window = state.playable_window(WILDCARD)
+        if window is None:
+            return None
+        if state.gameweek == window.last_gameweek:
+            return WILDCARD
+        gain = wildcard_gain(state, self.transfer_policy, self.config)
+        return WILDCARD if gain >= self.threshold else None
 
 
 @dataclass(frozen=True)

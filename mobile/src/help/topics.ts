@@ -333,6 +333,11 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
               'Every chip you can still play, on the week it should add most, one chip a week as FPL allows. The outlined card is the next deadline. The pill says how many weeks you have to spare before the chips expire.',
           },
           {
+            term: 'Wildcard',
+            meaning:
+              'What a wildcard played now adds over the next 3 gameweeks, beyond the best plan your free transfers allow (hits taken off). Worth it now from +8: in replays of past seasons, wildcarding at that line beat saving it for the last week. Tap the card to see the squad on My Team.',
+          },
+          {
             term: 'Extra points by week',
             meaning:
               'What each chip would add in each gameweek. Green is the plan; the crown marks each chip’s best week. Bench boost adds your bench, triple captain your captain once more, and free hit the gap between your XI and the best squad your budget can buy for that week.',

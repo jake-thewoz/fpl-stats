@@ -141,6 +141,16 @@ class ChipState:
     unplayed: tuple[ChipWindow, ...]
     previous_chip: str | None
     rules: SquadRules
+    # Money and saved transfers, for policies that weigh a squad chip
+    # against this week's transfers. Money in tenths of £1m.
+    purchase_price_by_player: dict[int, int] = field(default_factory=dict)
+    bank: int = 0
+    free_transfers: int = 0
+
+    def transfer_state(self) -> TransferState:
+        """What the transfer policy would see this week without a chip."""
+        return TransferState(self.season, self.gameweek, self.purchase_price_by_player,
+                             self.bank, self.free_transfers, self.scores)
 
     def playable_window(self, chip: str) -> ChipWindow | None:
         """The unplayed window ``chip`` would use this week, or None if
@@ -279,6 +289,8 @@ def run_replay(season: SeasonData, scorer: Scorer, config: ReplayConfig) -> Repl
             season=season, gameweek=gameweek, start_gameweek=config.start_gameweek,
             squad=frozenset(purchase_prices), scores=scores, unplayed=tuple(unplayed),
             previous_chip=chip, rules=config.rules,
+            purchase_price_by_player=dict(purchase_prices), bank=bank,
+            free_transfers=free_transfers,
         )
         chip = config.chip_policy(chip_state) if config.chip_policy else None
         if chip is not None:

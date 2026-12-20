@@ -1,9 +1,10 @@
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Text } from '../../../components/Text';
 import { ChipGlyph, chipName } from '../../../chips/ChipGlyph';
 import type { Bet, BestBets, Urgency } from '../../../chips/plan';
-import { useTheme, useThemedStyles } from '../../../theme';
+import { WILDCARD_HORIZON, type WildcardOutlook } from '../../../chips/wildcard';
+import { effects, useTheme, useThemedStyles } from '../../../theme';
 import { BET_GLYPH_SIZE, FOOTNOTE_GLYPH_SIZE, makeStyles } from './styles';
 
 const URGENT: ReadonlySet<Urgency> = new Set([
@@ -40,9 +41,14 @@ export function BestBetsCard({
   plan,
   nextGameweek,
   deadlineDay,
+  wildcard,
+  onOpenWildcard,
 }: {
   plan: BestBets;
   nextGameweek: number;
+  /** What a wildcard now adds over this week's transfers (#311). */
+  wildcard?: WildcardOutlook | null;
+  onOpenWildcard?: () => void;
   /** A gameweek's deadline day, e.g. "Sat, Dec 26". */
   deadlineDay: (gameweek: number) => string;
 }) {
@@ -78,6 +84,8 @@ export function BestBetsCard({
             bet={bet}
             next={bet.gameweek === nextGameweek}
             deadline={deadlineDay(bet.gameweek ?? plan.stopEvent)}
+            wildcard={wildcard}
+            onOpenWildcard={onOpenWildcard}
           />
         ))}
       </View>
@@ -88,10 +96,12 @@ export function BestBetsCard({
           </View>
         ))}
         {plan.played.length > 0 ? (
-          <Text style={styles.muted}>
-            {plan.played
-              .map(({ chip, gameweek }) => `${chipName(chip)} played GW${gameweek}`)
-              .join(' · ')}
+          <Text style={[styles.muted, styles.footnotePlayed]}>
+            {plan.played.length === 1
+              ? `${chipName(plan.played[0].chip)} played GW${plan.played[0].gameweek}`
+              : `Played ${plan.played
+                  .map(({ chip, gameweek }) => `${chipName(chip)} GW${gameweek}`)
+                  .join(' · ')}`}
           </Text>
         ) : null}
         <Text style={[styles.muted, styles.footnoteRight]}>
@@ -102,18 +112,46 @@ export function BestBetsCard({
   );
 }
 
-function BetCard({ bet, next, deadline }: { bet: Bet; next: boolean; deadline: string }) {
+function BetCard({
+  bet,
+  next,
+  deadline,
+  wildcard,
+  onOpenWildcard,
+}: {
+  bet: Bet;
+  next: boolean;
+  deadline: string;
+  wildcard?: WildcardOutlook | null;
+  onOpenWildcard?: () => void;
+}) {
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   const hasWeek = bet.gameweek != null;
+  const outlook = bet.chip === 'wildcard' ? wildcard : null;
+  const onPress = bet.chip === 'wildcard' ? onOpenWildcard : undefined;
+  const gainText = outlook
+    ? formatGain(Math.max(0, outlook.gain))
+    : bet.gain == null
+      ? '—'
+      : formatGain(bet.gain);
+  const label = outlook
+    ? `${chipName(bet.chip)}: ${gainText} points over ${WILDCARD_HORIZON} gameweeks beyond your transfers, ${outlook.worthIt ? 'worth playing now' : 'not worth it yet'}. Any week until ${deadline}`
+    : hasWeek
+      ? `${chipName(bet.chip)} in gameweek ${bet.gameweek}, ${gainText} points`
+      : `${chipName(bet.chip)}, any week until ${deadline}`;
   return (
-    <View
-      style={[styles.betCard, next && styles.betCardNext]}
-      accessibilityLabel={
-        hasWeek
-          ? `${chipName(bet.chip)} in gameweek ${bet.gameweek}, ${formatGain(bet.gain ?? 0)} points`
-          : `${chipName(bet.chip)}, any week until ${deadline}`
-      }
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [
+        styles.betCard,
+        next && styles.betCardNext,
+        pressed && effects.pressedSubtle,
+      ]}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={label}
+      accessibilityHint={onPress ? 'Opens the wildcard squad on My Team' : undefined}
     >
       <View style={styles.betTab}>
         <Text style={styles.betGameweek}>{hasWeek ? `GW${bet.gameweek}` : 'Any GW'}</Text>
@@ -131,10 +169,22 @@ function BetCard({ bet, next, deadline }: { bet: Bet; next: boolean; deadline: s
         <Text style={styles.betName} numberOfLines={2}>
           {chipName(bet.chip)}
         </Text>
-        <Text style={[styles.betGain, bet.gain == null && styles.betGainNone]}>
-          {bet.gain == null ? '—' : formatGain(bet.gain)}
+        <Text
+          style={[
+            styles.betGain,
+            (bet.gain == null && !outlook) || (outlook && !outlook.worthIt)
+              ? styles.betGainNone
+              : null,
+          ]}
+        >
+          {gainText}
         </Text>
+        {outlook ? (
+          <Text style={[styles.betVerdict, outlook.worthIt && styles.betVerdictYes]}>
+            {outlook.worthIt ? 'worth it now' : 'not yet'}
+          </Text>
+        ) : null}
       </LinearGradient>
-    </View>
+    </Pressable>
   );
 }

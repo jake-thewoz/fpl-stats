@@ -130,6 +130,8 @@ export const makeStyles = (colors: Colors) =>
       color: colors.goodText,
     },
     betGainNone: { color: colors.textMuted },
+    betVerdict: { fontSize: fontSize.xs, color: colors.textMuted },
+    betVerdictYes: { fontWeight: '700', color: colors.goodText },
     nextTag: {
       position: 'absolute',
       top: NEXT_TAG_OFFSET,
@@ -145,7 +147,9 @@ export const makeStyles = (colors: Colors) =>
       color: colors.onWarning,
     },
     footnote: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    footnoteRight: { marginLeft: 'auto' },
+    // The played list wraps; the closing date keeps its one line.
+    footnotePlayed: { flexShrink: 1 },
+    footnoteRight: { marginLeft: 'auto', flexShrink: 0 },
 
     section: { gap: spacing.md },
     legend: { flexDirection: 'row', alignItems: 'center', gap: spacing.base },
