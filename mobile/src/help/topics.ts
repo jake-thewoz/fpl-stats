@@ -417,7 +417,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: 'Sorting',
             meaning:
-              'Tap a column heading on the Table to sort by it, and tap again to flip it. Last 5 sorts by points from the five results shown. The # column keeps each club\'s league position, so tap # to go back to table order.',
+              "Tap a column heading on the Table to sort by it, and tap again to flip it. Last 5 sorts by points from the five results shown. The # column keeps each club's league position, so tap # to go back to table order.",
           },
           {
             term: 'Ladder',
