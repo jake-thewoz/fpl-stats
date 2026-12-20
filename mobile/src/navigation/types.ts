@@ -21,6 +21,8 @@
  * them over whichever tab is open and back returns there. Inside one tab's stack, opening it from
  * another tab would switch tabs first, leaving nothing to go back to.
  */
+import type { LineupSource } from '../screens/MyTeam/LineupControls';
+import type { WildcardMetric } from '../screens/MyTeam/wildcard';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type {
   CompositeScreenProps,
@@ -29,7 +31,9 @@ import type {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 export type MyTeamStackParamList = {
-  MyTeam: undefined;
+  /** Set to open the pitch on a lineup, e.g. the wildcard squad from the
+   *  Plan tab's wildcard card. */
+  MyTeam: { lineup?: LineupSource; wildcardMetric?: WildcardMetric } | undefined;
 };
 
 export type PlayersStackParamList = {

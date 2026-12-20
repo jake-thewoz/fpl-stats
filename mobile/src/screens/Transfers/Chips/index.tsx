@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { EntryNotFoundError } from '../../../api/entry';
 import { chipOutlook } from '../../../chips/outlook';
 import { bestBets, nextGameweekAt, seasonCalendar } from '../../../chips/plan';
-import { isWeeklyChip, type WeeklyChip } from '../../../chips/windowPlan';
+import { WILDCARD_HORIZON, wildcardOutlook } from '../../../chips/wildcard';
+import { availableChips, isWeeklyChip, type WeeklyChip } from '../../../chips/windowPlan';
 import { ErrorView } from '../../../components/ErrorView';
 import { LoadingView } from '../../../components/LoadingView';
 import { PullToRefresh } from '../../../components/PullToRefresh';
@@ -12,7 +13,13 @@ import { formatDeadlineDay } from '../../../format/datetime';
 import { useGameweekPhase } from '../../../gameweek/GameweekStatusProvider';
 import { useMyTeam } from '../../../hooks/useMyTeam';
 import { useQueryState } from '../../../hooks/useQueryState';
-import { entryChipsQuery, playersQuery, playersXpQuery } from '../../../query/queries';
+import {
+  entryChipsQuery,
+  playersQuery,
+  playersXpQuery,
+  transferSuggestionsQuery,
+} from '../../../query/queries';
+import { DEFAULT_MAX_TRANSFERS } from '../../../transfers/settings';
 import { useThemedStyles } from '../../../theme';
 import { poolRows, squadBudget, squadRows } from '../../MyTeam/rows';
 import { MessageState } from '../EmptyStates';
@@ -21,17 +28,37 @@ import { ChipGrid } from './ChipGrid';
 import { SeasonCard } from './SeasonCard';
 import { makeStyles } from './styles';
 
+// The plan a wildcard is weighed against: your free transfers as FPL
+// counts them, the transfer screen's default plan size.
+const WILDCARD_TRANSFER_PARAMS = {
+  horizon: WILDCARD_HORIZON,
+  positions: [],
+  maxTransfers: DEFAULT_MAX_TRANSFERS,
+  freeTransfers: null,
+};
+
 /**
  * The Plan tab's Chips segment: the best week for each chip still open
  * (#305), what every chip adds week by week, and the season so far.
- * Values are for the current squad with no transfers.
+ * Values are for the current squad with no transfers, except the
+ * wildcard's: what it adds over this week's best transfers (#311).
  */
-export function ChipsView({ teamId }: { teamId: string }) {
+export function ChipsView({
+  teamId,
+  onOpenWildcard,
+}: {
+  teamId: string;
+  onOpenWildcard: () => void;
+}) {
   const styles = useThemedStyles(makeStyles);
   const myTeamQuery = useMyTeam(teamId);
   const xpQuery = useQuery(playersXpQuery());
   const poolQuery = useQuery(playersQuery());
   const chipsQuery = useQuery(entryChipsQuery(teamId));
+  // Only the wildcard's number needs it, so it doesn't hold the screen up.
+  const transfersQuery = useQuery(
+    transferSuggestionsQuery(teamId, WILDCARD_TRANSFER_PARAMS),
+  );
   const phase = useGameweekPhase();
   const liveGameweek = phase.kind === 'live' ? phase.gameweek.id : null;
 
@@ -45,16 +72,30 @@ export function ChipsView({ teamId }: { teamId: string }) {
     if (!myTeam || !xp || !players || !chips) return undefined;
     const xpById = new Map(xp.players.map((row) => [row.player_id, row]));
     const squad = squadRows(myTeam.squad, xpById);
+    const pool = poolRows(players, xpById);
+    const budget = squadBudget(squad, myTeam.entry.last_deadline_bank);
     const nextGameweek = nextGameweekAt(chips.gameweeks, Date.now());
     const outlook = chipOutlook({
       squad,
-      pool: poolRows(players, xpById),
+      pool,
       xpById,
       gameweeks: xp.horizon_gw_ids,
-      budget: squadBudget(squad, myTeam.entry.last_deadline_bank),
+      budget,
     }).filter((values) => nextGameweek != null && values.gameweek >= nextGameweek);
-    return { chips, outlook, nextGameweek };
+    return { chips, outlook, nextGameweek, squad, pool, budget };
   }, [myTeam, xp, players, chips]);
+
+  const bundles = transfersQuery.data?.bundles;
+  const wildcardOpen =
+    data?.nextGameweek != null &&
+    availableChips(data.chips.windows, data.nextGameweek).some(
+      (window) => window.name === 'wildcard',
+    );
+  const wildcard = useMemo(() => {
+    if (!data || !wildcardOpen || !bundles) return null;
+    const { squad, pool, budget } = data;
+    return wildcardOutlook({ squad, pool, budget, bundles });
+  }, [data, wildcardOpen, bundles]);
 
   const { state, refreshing, onRefresh, onRetry } = useQueryState(
     [...myTeamQuery.queries, xpQuery, poolQuery, chipsQuery],
@@ -118,7 +159,13 @@ export function ChipsView({ teamId }: { teamId: string }) {
       refreshControl={<PullToRefresh refreshing={refreshing} onRefresh={onRefresh} />}
     >
       {plan ? (
-        <BestBetsCard plan={plan} nextGameweek={nextGameweek} deadlineDay={deadlineDay} />
+        <BestBetsCard
+          plan={plan}
+          nextGameweek={nextGameweek}
+          deadlineDay={deadlineDay}
+          wildcard={wildcard}
+          onOpenWildcard={onOpenWildcard}
+        />
       ) : null}
       {plan && weeklyOpen.length > 0 && outlook.length > 0 ? (
         <ChipGrid

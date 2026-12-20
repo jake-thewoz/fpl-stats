@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '../../components/Text';
 import { useQuery } from '@tanstack/react-query';
@@ -81,18 +81,37 @@ const VIEW_OPTIONS: readonly SegmentOption<MyTeamView>[] = [
 /** My Team's quick filters: a fifteen-man squad needs only position. */
 const QUICK_FILTER_SET = 'position';
 
-export default function MyTeamScreen({ navigation }: Props) {
+export default function MyTeamScreen({ navigation, route }: Props) {
   const teamId = useFocusedTeamId();
+  const onRequestHandled = useCallback(
+    () => navigation.setParams({ lineup: undefined, wildcardMetric: undefined }),
+    [navigation],
+  );
   if (teamId === undefined) return <LoadingView />;
   if (teamId === null) {
     return (
       <NoTeamIdView onOpenSettings={() => navigation.getParent()?.navigate('Settings')} />
     );
   }
-  return <MyTeamContent teamId={teamId} />;
+  return (
+    <MyTeamContent
+      teamId={teamId}
+      request={route.params}
+      onRequestHandled={onRequestHandled}
+    />
+  );
 }
 
-function MyTeamContent({ teamId }: { teamId: string }) {
+function MyTeamContent({
+  teamId,
+  request,
+  onRequestHandled,
+}: {
+  teamId: string;
+  /** Another screen asking for a lineup, e.g. the Plan tab's wildcard. */
+  request: Props['route']['params'];
+  onRequestHandled: () => void;
+}) {
   const styles = useThemedStyles(makeStyles);
 
   const myTeamQuery = useMyTeam(teamId);
@@ -137,10 +156,13 @@ function MyTeamContent({ teamId }: { teamId: string }) {
   const [gridSort, setGridSort] = useGridSort('myTeam');
 
   const [view, setView] = useState<MyTeamView>(DEFAULT_MY_TEAM_VIEW);
+  // A requested lineup wins over the stored view, even if storage
+  // answers after the request was shown.
+  const viewRequested = useRef(false);
   useEffect(() => {
     let alive = true;
     getMyTeamView().then((stored) => {
-      if (alive) setView(stored);
+      if (alive && !viewRequested.current) setView(stored);
     });
     return () => {
       alive = false;
@@ -180,6 +202,16 @@ function MyTeamContent({ teamId }: { teamId: string }) {
   const [wildcardMetric, setWildcardMetric] = useState<WildcardMetric>(
     DEFAULT_WILDCARD_METRIC,
   );
+  // The pitch shows a requested lineup once; the stored view preference
+  // is left alone.
+  useEffect(() => {
+    if (!request?.lineup) return;
+    viewRequested.current = true;
+    setView('pitch');
+    setLineupSource(request.lineup);
+    if (request.wildcardMetric) setWildcardMetric(request.wildcardMetric);
+    onRequestHandled();
+  }, [request, onRequestHandled]);
   // null until the user nudges it: follows the squad's value + bank.
   const [budgetOverride, setBudgetOverride] = useState<number | null>(null);
   const bank = data?.myTeam.entry.last_deadline_bank ?? null;
