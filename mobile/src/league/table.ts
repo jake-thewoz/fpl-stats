@@ -1,4 +1,4 @@
-import type { LeagueTableClub, MatchResult } from '../api/leagueTable';
+import type { LeagueTableClub, LiveMatch, MatchResult } from '../api/leagueTable';
 
 /** Results shown in a row's form strip, most recent last. */
 export const RECENT_RESULT_COUNT = 5;
@@ -13,6 +13,53 @@ export function recentResults(
   count = RECENT_RESULT_COUNT,
 ): MatchResult[] {
   return results.slice(-count);
+}
+
+export type FormStripItem = { result: MatchResult; live: boolean };
+
+/** The row's form strip: the last few settled results, with a match in
+ *  play taking the final slot at its current result. */
+export function formStrip(
+  club: Pick<LeagueTableClub, 'results' | 'live'>,
+  count = RECENT_RESULT_COUNT,
+): FormStripItem[] {
+  const live = club.live ?? null;
+  const settled = recentResults(club.results, live ? count - 1 : count).map((result) => ({
+    result,
+    live: false,
+  }));
+  return live ? [...settled, { result: live.result, live: true }] : settled;
+}
+
+/** Club short name → its match in play, for clubs playing now. */
+export function liveMatches(clubs: readonly LeagueTableClub[]): Map<string, LiveMatch> {
+  const matches = new Map<string, LiveMatch>();
+  for (const club of clubs) {
+    if (club.live) matches.set(club.short_name, club.live);
+  }
+  return matches;
+}
+
+/** "2–1 v AVL" at home, "2–1 @ AVL" away, the club's goals first. */
+export function formatLiveScore(live: LiveMatch): string {
+  return `${live.scored}–${live.conceded} ${live.home ? 'v' : '@'} ${live.opponent_short_name}`;
+}
+
+/** Spoken form of `formatLiveScore`: "playing now, 2–1 at home to AVL". */
+export function liveScoreLabel(live: LiveMatch): string {
+  const where = live.home ? 'at home to' : 'away at';
+  return `playing now, ${live.scored}–${live.conceded} ${where} ${live.opponent_short_name}`;
+}
+
+/** How often the League tab polls the table: every `liveMs` while a match
+ *  is in play, or while the gameweek is live (so the first kickoff shows
+ *  up without a pull), and not at all otherwise. */
+export function tableRefetchInterval(
+  tableLive: boolean,
+  gameweekLive: boolean,
+  liveMs: number,
+): number | false {
+  return tableLive || gameweekLive ? liveMs : false;
 }
 
 export function tableZone(position: number, clubCount: number): TableZone {

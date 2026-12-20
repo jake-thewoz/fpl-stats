@@ -1,7 +1,12 @@
-import type { LeagueTableClub } from '../api/leagueTable';
+import type { LeagueTableClub, LiveMatch } from '../api/leagueTable';
 import {
   RECENT_RESULT_COUNT,
+  formStrip,
   formatGoalDifference,
+  formatLiveScore,
+  liveMatches,
+  liveScoreLabel,
+  tableRefetchInterval,
   ladderBand,
   ladderRows,
   pointsSpread,
@@ -101,5 +106,69 @@ describe('ladderBand', () => {
     expect(ladderBand(22, 22)).toBeNull();
     expect(ladderBand(29, 22)).toBeNull();
     expect(ladderBand(15, 22)).toBeNull();
+  });
+});
+
+const liveMatch = (overrides: Partial<LiveMatch> = {}): LiveMatch => ({
+  opponent_id: 2,
+  opponent_short_name: 'AVL',
+  home: true,
+  scored: 2,
+  conceded: 1,
+  result: 'W',
+  ...overrides,
+});
+
+describe('formStrip', () => {
+  it('shows the last five settled results when not playing', () => {
+    expect(formStrip({ results: ['L', 'W', 'D', 'W', 'W', 'L'], live: null })).toEqual(
+      ['W', 'D', 'W', 'W', 'L'].map((result) => ({ result, live: false })),
+    );
+  });
+
+  it('gives the final slot to the match in play', () => {
+    const strip = formStrip({
+      results: ['L', 'W', 'D', 'W', 'W', 'L'],
+      live: liveMatch({ result: 'D' }),
+    });
+    expect(strip).toHaveLength(RECENT_RESULT_COUNT);
+    expect(strip.slice(0, 4).map((item) => item.result)).toEqual(['D', 'W', 'W', 'L']);
+    expect(strip[4]).toEqual({ result: 'D', live: true });
+  });
+
+  it('works for a first match in play, or a backend without `live`', () => {
+    expect(formStrip({ results: [], live: liveMatch() })).toEqual([
+      { result: 'W', live: true },
+    ]);
+    expect(formStrip({ results: ['W'] })).toEqual([{ result: 'W', live: false }]);
+  });
+});
+
+describe('liveMatches', () => {
+  it('maps only the clubs playing now', () => {
+    const match = liveMatch();
+    const matches = liveMatches([{ ...club('ARS', 3), live: match }, club('BRE', 0)]);
+    expect([...matches.keys()]).toEqual(['ARS']);
+    expect(matches.get('ARS')).toBe(match);
+  });
+});
+
+describe('formatLiveScore', () => {
+  it('puts the club first, v at home and @ away', () => {
+    expect(formatLiveScore(liveMatch())).toBe('2–1 v AVL');
+    expect(formatLiveScore(liveMatch({ home: false, scored: 0, conceded: 3 }))).toBe(
+      '0–3 @ AVL',
+    );
+    expect(liveScoreLabel(liveMatch({ home: false }))).toBe(
+      'playing now, 2–1 away at AVL',
+    );
+  });
+});
+
+describe('tableRefetchInterval', () => {
+  it('polls while a match is in play or the gameweek is live', () => {
+    expect(tableRefetchInterval(true, false, 60_000)).toBe(60_000);
+    expect(tableRefetchInterval(false, true, 60_000)).toBe(60_000);
+    expect(tableRefetchInterval(false, false, 60_000)).toBe(false);
   });
 });

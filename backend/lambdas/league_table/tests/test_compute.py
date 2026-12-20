@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from compute import (
     DRAW,
+    IN_PLAY_LIMIT,
     LOSS,
     POINTS_FOR_DRAW,
     POINTS_FOR_WIN,
     WIN,
+    gameweeks_to_refresh,
+    in_play,
     last_finished_gameweek,
     league_table,
+    overlay_fixtures,
 )
 from schemas import Fixture, Team
 
@@ -21,11 +27,22 @@ TEAMS = [
 
 def _fixture(fixture_id: int, home: int, away: int, home_score: int | None,
              away_score: int | None, *, event: int = 1, finished: bool = True,
-             finished_provisional: bool | None = None,
+             finished_provisional: bool | None = None, started: bool | None = None,
              kickoff: str = "2026-08-16T14:00:00Z") -> Fixture:
     return Fixture(id=fixture_id, event=event, kickoff_time=kickoff, team_h=home,
                    team_a=away, team_h_score=home_score, team_a_score=away_score,
-                   finished=finished, finished_provisional=finished_provisional)
+                   finished=finished, finished_provisional=finished_provisional,
+                   started=started)
+
+
+KICKOFF = "2026-12-20T15:00:00Z"
+DURING = datetime(2026, 12, 20, 15, 40, tzinfo=timezone.utc)
+
+
+def _in_play(fixture_id: int, home: int, away: int, home_score: int | None,
+             away_score: int | None, **kwargs) -> Fixture:
+    return _fixture(fixture_id, home, away, home_score, away_score, finished=False,
+                    finished_provisional=False, started=True, kickoff=KICKOFF, **kwargs)
 
 
 def _by_code(rows: list[dict]) -> dict[str, dict]:
@@ -104,3 +121,101 @@ def test_last_finished_gameweek() -> None:
         _fixture(2, ARSENAL, VILLA, None, None, event=4, finished=False),
     ]) == 3
     assert last_finished_gameweek([]) is None
+
+
+def test_match_in_play_counts_at_its_current_score() -> None:
+    rows = _by_code(league_table(TEAMS, [
+        _fixture(1, VILLA, BRENTFORD, 1, 0),
+        _in_play(2, ARSENAL, VILLA, 2, 1),
+    ], DURING))
+    assert (rows["ARS"]["played"], rows["ARS"]["won"], rows["ARS"]["points"]) == (
+        1, 1, POINTS_FOR_WIN)
+    assert (rows["ARS"]["goals_for"], rows["ARS"]["goal_difference"]) == (2, 1)
+    assert (rows["AVL"]["played"], rows["AVL"]["lost"], rows["AVL"]["points"]) == (
+        2, 1, POINTS_FOR_WIN)
+    assert (rows["AVL"]["goals_for"], rows["AVL"]["goals_against"]) == (2, 2)
+
+
+def test_match_in_play_moves_the_order() -> None:
+    rows = league_table(TEAMS, [
+        _fixture(1, VILLA, BRENTFORD, 1, 0),
+        _in_play(2, ARSENAL, BRENTFORD, 3, 0),
+    ], DURING)
+    assert [row["short_name"] for row in rows] == ["ARS", "AVL", "BRE"]
+
+
+def test_live_block_names_opponent_and_score_from_each_side() -> None:
+    rows = _by_code(league_table(TEAMS, [_in_play(1, ARSENAL, VILLA, 0, 1)], DURING))
+    assert rows["ARS"]["live"] == {
+        "opponent_id": VILLA, "opponent_short_name": "AVL", "home": True,
+        "scored": 0, "conceded": 1, "result": LOSS,
+    }
+    assert rows["AVL"]["live"] == {
+        "opponent_id": ARSENAL, "opponent_short_name": "ARS", "home": False,
+        "scored": 1, "conceded": 0, "result": WIN,
+    }
+    assert rows["BRE"]["live"] is None
+
+
+def test_match_in_play_stays_out_of_results_and_scores() -> None:
+    """The form strip and Form view read settled matches only."""
+    rows = _by_code(league_table(TEAMS, [
+        _fixture(1, ARSENAL, BRENTFORD, 1, 0),
+        _in_play(2, ARSENAL, VILLA, 0, 0),
+    ], DURING))
+    assert rows["ARS"]["results"] == [WIN]
+    assert rows["ARS"]["scores"] == [[1, 0]]
+    assert rows["ARS"]["played"] == 2
+
+
+def test_unscored_match_in_play_reads_nil_nil() -> None:
+    rows = _by_code(league_table(TEAMS, [_in_play(1, ARSENAL, VILLA, None, None)], DURING))
+    assert rows["ARS"]["live"]["result"] == DRAW
+    assert rows["ARS"]["points"] == POINTS_FOR_DRAW
+
+
+def test_without_now_nothing_is_in_play() -> None:
+    rows = _by_code(league_table(TEAMS, [_in_play(1, ARSENAL, VILLA, 1, 0)]))
+    assert rows["ARS"]["played"] == 0
+    assert rows["ARS"]["live"] is None
+
+
+def test_in_play_needs_started_and_unfinished() -> None:
+    assert in_play(_in_play(1, ARSENAL, VILLA, 1, 0), DURING)
+    assert not in_play(_fixture(1, ARSENAL, VILLA, None, None, finished=False,
+                                started=False, kickoff=KICKOFF), DURING)
+    assert not in_play(_fixture(1, ARSENAL, VILLA, 1, 0, finished=False,
+                                finished_provisional=True, started=True,
+                                kickoff=KICKOFF), DURING)
+
+
+def test_match_stuck_in_play_drops_out_after_the_limit() -> None:
+    fixture = _in_play(1, ARSENAL, VILLA, 1, 0)
+    kickoff = datetime(2026, 12, 20, 15, tzinfo=timezone.utc)
+    assert in_play(fixture, kickoff + IN_PLAY_LIMIT - timedelta(minutes=1))
+    assert not in_play(fixture, kickoff + IN_PLAY_LIMIT)
+
+
+def test_gameweeks_to_refresh_follow_the_live_window() -> None:
+    upcoming = _fixture(1, ARSENAL, VILLA, None, None, event=17, finished=False,
+                        started=False, kickoff=KICKOFF)
+    kickoff = datetime(2026, 12, 20, 15, tzinfo=timezone.utc)
+    assert gameweeks_to_refresh([upcoming], kickoff - timedelta(minutes=1)) == set()
+    assert gameweeks_to_refresh([upcoming], kickoff) == {17}
+    assert gameweeks_to_refresh([upcoming], kickoff + timedelta(hours=3)) == set()
+
+
+def test_gameweeks_to_refresh_include_a_match_running_late() -> None:
+    late = _in_play(1, ARSENAL, VILLA, 1, 1, event=17)
+    later = datetime(2026, 12, 20, 17, 30, tzinfo=timezone.utc)  # past the 2h window
+    assert gameweeks_to_refresh([late], later) == {17}
+
+
+def test_overlay_swaps_matching_fixtures_by_id() -> None:
+    cached = [_fixture(1, ARSENAL, VILLA, None, None, finished=False),
+              _fixture(2, VILLA, BRENTFORD, 1, 0)]
+    fresh = [_in_play(1, ARSENAL, VILLA, 2, 0), _in_play(99, BRENTFORD, ARSENAL, 0, 0)]
+    merged = overlay_fixtures(cached, fresh)
+    assert [f.id for f in merged] == [1, 2]
+    assert merged[0].team_h_score == 2
+    assert merged[1] is cached[1]

@@ -412,7 +412,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
       {
         title: 'The Premier League table',
         intro:
-          'Worked out from finished matches, so a result appears shortly after the final whistle.',
+          'Live while matches are on: a match in play counts at its current score, so the table shows things as they stand and updates every minute. A mint dot marks a club playing now, its last-five strip ends in an outlined pill for the result so far, and the Ladder shows the live score.',
         entries: [
           {
             term: 'Ladder',

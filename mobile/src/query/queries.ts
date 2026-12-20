@@ -61,7 +61,8 @@ export const leagueTableQuery = () =>
   queryOptions({
     queryKey: ['leagueTable'],
     queryFn: ({ signal }) => fetchLeagueTable(signal),
-    staleTime: INGESTED_STALE_MS,
+    // Counts matches in play, so it moves by the minute on matchdays.
+    staleTime: LIVE_STALE_MS,
   });
 
 export const playersXpQuery = () =>

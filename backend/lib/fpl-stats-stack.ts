@@ -210,13 +210,14 @@ export class FplStatsStack extends cdk.Stack {
     const leagueTableFn = new FplPythonFunction(this, 'LeagueTable', {
       name: 'league_table',
       description:
-        'Read API — GET /league/table. The Premier League table worked out from cached fixture results.',
+        'Read API — GET /league/table. The Premier League table worked out from cached fixture results, live while matches are on.',
       environment: {
         CACHE_TABLE_NAME: cacheTable.tableName,
       },
       layers: [fplSchemasLayer],
     });
-    cacheTable.grantReadData(leagueTableFn);
+    // Writes the live-fixtures overlay it fetches from FPL during matches.
+    cacheTable.grantReadWriteData(leagueTableFn);
 
     const playersFn = new FplPythonFunction(this, 'Players', {
       name: 'players',
