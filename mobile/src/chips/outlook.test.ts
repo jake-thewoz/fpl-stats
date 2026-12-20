@@ -87,3 +87,18 @@ describe('chipOutlook', () => {
     expect(noPool.freeHit).toBeNull();
   });
 });
+
+describe('chipOutlook with the chip series', () => {
+  it('reads the minutes-drift series over plain xP when a row has it', () => {
+    const drifted = new Map(
+      [...xpById].map(([id, row]) => [
+        id,
+        { ...row, chip_xp_by_gw: row.xp_by_gw.map((xp) => xp / 2) },
+      ]),
+    );
+    const input = { squad: SQUAD, gameweeks: [GAMEWEEK], budget: SQUAD.length * PRICE };
+    const plain = chipOutlook({ ...input, xpById });
+    const halved = chipOutlook({ ...input, xpById: drifted });
+    expect(halved[0].tripleCaptain).toBeCloseTo(plain[0].tripleCaptain / 2);
+  });
+});

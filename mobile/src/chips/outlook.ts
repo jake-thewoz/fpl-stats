@@ -27,7 +27,7 @@ export type ChipOutlookInput = {
   /** Every player, for the free hit squad. Omit to skip the free hit. */
   pool?: readonly MyTeamRow[];
   /** `/analytics/players/xp`'s rows by player id. */
-  xpById: ReadonlyMap<number, Pick<PlayerXp, 'xp_by_gw'>>;
+  xpById: ReadonlyMap<number, Pick<PlayerXp, 'xp_by_gw' | 'chip_xp_by_gw'>>;
   /** The xP response's `horizon_gw_ids`, aligned with each `xp_by_gw`. */
   gameweeks: readonly number[];
   /** Free hit budget in £m: squad value plus bank. */
@@ -39,7 +39,12 @@ export type ChipOutlookInput = {
 export function chipOutlook(input: ChipOutlookInput): GameweekChipValues[] {
   const { squad, pool, xpById, gameweeks, budget } = input;
   return gameweeks.flatMap((gameweek, index) => {
-    const score = (row: MyTeamRow) => xpById.get(row.id)?.xp_by_gw?.[index] ?? 0;
+    // The chip series weighs later weeks by minutes drift (#308); rows
+    // from before it existed fall back to plain xP.
+    const score = (row: MyTeamRow) => {
+      const xp = xpById.get(row.id);
+      return (xp?.chip_xp_by_gw ?? xp?.xp_by_gw)?.[index] ?? 0;
+    };
     const suggestion = suggestLineupBy(squad, score);
     if (!suggestion) return [];
     const { lineup, suggestedScore } = suggestion;

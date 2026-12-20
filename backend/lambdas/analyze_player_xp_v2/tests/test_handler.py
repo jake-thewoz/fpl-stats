@@ -292,6 +292,20 @@ def test_writes_horizon_xp_by_gw(mock_table) -> None:
     assert saka["xp"] == horizon[str(saka["gameweek"])]
 
 
+def test_chip_series_drifts_for_the_unflagged_only(mock_table) -> None:
+    """#308: the chip series is the horizon xP times the minutes drift
+    for an unflagged player; a flagged one already recovers toward his
+    play rate, so his series is the horizon xP unchanged."""
+    _table, writer = mock_table
+    lambda_handler({}, None)
+    items = _items_by_player(writer)
+
+    saka, odegaard = items[101], items[102]
+    assert saka["horizon_chip_xp_by_gw"]["33"] == saka["horizon_xp_by_gw"]["33"]
+    assert saka["horizon_chip_xp_by_gw"]["37"] != saka["horizon_xp_by_gw"]["37"]
+    assert odegaard["horizon_chip_xp_by_gw"] == odegaard["horizon_xp_by_gw"]
+
+
 def test_live_gameweek_is_skipped(mock_table, pinned_clock) -> None:
     """GW33's deadline has passed but it isn't finished: it's live and
     locked, so the projection targets GW34 instead."""

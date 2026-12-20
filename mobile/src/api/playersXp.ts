@@ -19,6 +19,10 @@ export type PlayerXp = {
    *  a double gameweek's entry covers both games. Null in the same cases
    *  as xp_h3, and missing from responses served before #291 deployed. */
   xp_by_gw?: (number | null)[] | null;
+  /** `xp_by_gw` with each later week weighted by how a player's minutes
+   *  tend to drift (#308): regulars fade, fringe players come back. For
+   *  ranking chip weeks. Null or missing before the analyzer wrote it. */
+  chip_xp_by_gw?: (number | null)[] | null;
 };
 
 export type PlayersXpResponse = {

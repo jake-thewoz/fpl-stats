@@ -122,7 +122,20 @@ def test_happy_path_returns_all_rows_slimmed(mock_table):
         "team_id": 13, "position_id": 4,
         "xp": 18.4, "xp_h3": 55.2, "xp_h5": 92.0,
         "xp_by_gw": [18.4, 18.4, 18.4, 18.4, 18.4],
+        "chip_xp_by_gw": None,
     }
+
+
+def test_chip_series_is_passed_through_when_stored(mock_table):
+    """#308: rows carrying the chip series serve it per GW like xp_by_gw."""
+    row = _xp_row(308, "Haaland", 13, 4, "18.4")
+    row["horizon_chip_xp_by_gw"] = {
+        gw: Decimal(value) for gw, value in
+        {"33": "18.4", "34": "17.5", "35": "16.7", "36": "16.2", "37": "15.8"}.items()
+    }
+    mock_table.query.return_value = {"Items": [row]}
+    body = json.loads(lambda_handler({}, None)["body"])
+    assert body["players"][0]["chip_xp_by_gw"] == [18.4, 17.5, 16.7, 16.2, 15.8]
 
 
 def test_queries_v2_partition(mock_table):
