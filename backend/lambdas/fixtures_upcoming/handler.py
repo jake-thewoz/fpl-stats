@@ -10,6 +10,9 @@ the same gameweek xP projects, so a live gameweek is skipped. Each club
 gets one list per gameweek in ``gameweeks``: empty for a blank gameweek,
 two fixtures for a double.
 
+``?count=N`` asks for more gameweeks, up to the whole season: the Plan
+tab counts the squad's fixtures to GW38 to spot doubles and blanks.
+
 Cache never populated, or schema version drift, returns HTTP 503.
 """
 from __future__ import annotations
@@ -33,6 +36,7 @@ FIXTURES_KEY = {"pk": "fpl#fixtures", "sk": "latest"}
 # Five gameweeks: the Players tab's gameweek grid shows five; the fixture
 # strip column shows the first three.
 UPCOMING_GAMEWEEK_COUNT = 5
+SEASON_GAMEWEEK_COUNT = 38
 
 
 def _response(status: int, body: dict[str, Any]) -> dict[str, Any]:
@@ -70,7 +74,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     fixtures = [Fixture.model_validate(f) for f in fixtures_item["data"]]
 
     gameweeks = upcoming_gameweek_ids(
-        bootstrap.gameweeks, UPCOMING_GAMEWEEK_COUNT, utc_now(),
+        bootstrap.gameweeks, _parse_count(event), utc_now(),
     )
     short_names_by_id = {t.id: t.short_name for t in bootstrap.teams}
 
@@ -96,6 +100,14 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "gameweeks": gameweeks,
         "teams": teams,
     })
+
+
+def _parse_count(event: dict[str, Any]) -> int:
+    params = event.get("queryStringParameters") or {}
+    raw = params.get("count") if isinstance(params, dict) else None
+    if not isinstance(raw, str) or not raw.isdigit() or int(raw) <= 0:
+        return UPCOMING_GAMEWEEK_COUNT
+    return min(int(raw), SEASON_GAMEWEEK_COUNT)
 
 
 def _by_kickoff(fixtures: list[Fixture]) -> list[Fixture]:

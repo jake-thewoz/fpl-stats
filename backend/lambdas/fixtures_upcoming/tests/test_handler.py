@@ -123,9 +123,10 @@ def _wire_get_item(table: MagicMock, bootstrap: dict | None, fixtures: dict | No
     table.get_item.side_effect = side_effect
 
 
-def _body(table: MagicMock, fixtures: list[dict], **bootstrap_kwargs) -> dict:
+def _body(table: MagicMock, fixtures: list[dict], event: dict | None = None,
+          **bootstrap_kwargs) -> dict:
     _wire_get_item(table, _bootstrap_item(**bootstrap_kwargs), _fixtures_item(fixtures))
-    result = lambda_handler({}, None)
+    result = lambda_handler(event or {}, None)
     assert result["statusCode"] == 200
     return json.loads(result["body"])
 
@@ -200,6 +201,19 @@ def test_window_shrinks_at_the_end_of_the_season(mock_table):
 
     assert body["gameweeks"] == [3]
     assert _team(body, "ARS")["fixtures"] == [[]]
+
+
+def test_count_asks_for_more_gameweeks_up_to_the_season_end(mock_table):
+    body = _body(mock_table, [], {"queryStringParameters": {"count": "38"}})
+
+    assert body["gameweeks"] == list(range(3, SEASON_GAMEWEEKS + 1))
+
+
+@pytest.mark.parametrize("raw", ["0", "-2", "all", ""])
+def test_a_bad_count_falls_back_to_the_default_window(mock_table, raw):
+    body = _body(mock_table, [], {"queryStringParameters": {"count": raw}})
+
+    assert len(body["gameweeks"]) == UPCOMING_GAMEWEEK_COUNT
 
 
 def test_cache_not_ready_returns_503(mock_table):

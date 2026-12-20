@@ -96,7 +96,7 @@ All routes are `GET`. Lambdas marked **cache-aside** call FPL on a miss; the res
 | --- | --- | --- | --- |
 | `/health` | `health` | no table access | nothing in the app; smoke tests |
 | `/gameweek/current` | `gameweek_current` | cache only | every tab (gameweek banner, ● / ✓ markers), Gameweek fixtures screen |
-| `/fixtures/upcoming` | `fixtures_upcoming` | cache only | Players (gameweek grid, fixture strip), My Team (fixture strip), Friends (favourite club shirts) |
+| `/fixtures/upcoming` | `fixtures_upcoming` | cache only | Players (gameweek grid, fixture strip), My Team (fixture strip), Friends (favourite club shirts), Plan (doubles and blanks to GW38 via `?count=38`) |
 | `/league/table` | `league_table` | cache only | League (the Premier League table, worked out from finished fixtures; a match counts from the final whistle via `finished_provisional`. Each club also carries every match score, oldest first, for the Form chart) |
 | `/players` | `players` | cache only | My Team, Players, Transfers, Friend Team |
 | `/players/stats` | `players_stats` | cache only | Players and My Team extra columns |

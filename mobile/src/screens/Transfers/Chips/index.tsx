@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { EntryNotFoundError } from '../../../api/entry';
 import { chipOutlook } from '../../../chips/outlook';
 import { bestBets, nextGameweekAt, seasonCalendar } from '../../../chips/plan';
+import { squadFixtureCounts } from '../../../chips/fixtureCounts';
 import { WILDCARD_HORIZON, wildcardOutlook } from '../../../chips/wildcard';
 import { availableChips, isWeeklyChip, type WeeklyChip } from '../../../chips/windowPlan';
 import { ErrorView } from '../../../components/ErrorView';
@@ -15,6 +16,7 @@ import { useMyTeam } from '../../../hooks/useMyTeam';
 import { useQueryState } from '../../../hooks/useQueryState';
 import {
   entryChipsQuery,
+  fixturesSeasonQuery,
   playersQuery,
   playersXpQuery,
   transferSuggestionsQuery,
@@ -25,6 +27,7 @@ import { poolRows, squadBudget, squadRows } from '../../MyTeam/rows';
 import { MessageState } from '../EmptyStates';
 import { BestBetsCard } from './BestBetsCard';
 import { ChipGrid } from './ChipGrid';
+import { FixturesCard } from './FixturesCard';
 import { SeasonCard } from './SeasonCard';
 import { makeStyles } from './styles';
 
@@ -59,6 +62,8 @@ export function ChipsView({
   const transfersQuery = useQuery(
     transferSuggestionsQuery(teamId, WILDCARD_TRANSFER_PARAMS),
   );
+  // Like the transfers above, the fixture counts fill in when they land.
+  const fixturesQuery = useQuery(fixturesSeasonQuery());
   const phase = useGameweekPhase();
   const liveGameweek = phase.kind === 'live' ? phase.gameweek.id : null;
 
@@ -96,6 +101,11 @@ export function ChipsView({
     const { squad, pool, budget } = data;
     return wildcardOutlook({ squad, pool, budget, bundles });
   }, [data, wildcardOpen, bundles]);
+  const seasonFixtures = fixturesQuery.data;
+  const fixtureCounts = useMemo(
+    () => (data && seasonFixtures ? squadFixtureCounts(data.squad, seasonFixtures) : []),
+    [data, seasonFixtures],
+  );
 
   const { state, refreshing, onRefresh, onRetry } = useQueryState(
     [...myTeamQuery.queries, xpQuery, poolQuery, chipsQuery],
@@ -134,7 +144,7 @@ export function ChipsView({
     );
   }
 
-  const { outlook, nextGameweek } = state.data;
+  const { outlook, nextGameweek, squad } = state.data;
   const windows = state.data.chips.windows;
   if (nextGameweek == null) {
     return <MessageState title="Season's over" body="No more chips to play." />;
@@ -175,6 +185,7 @@ export function ChipsView({
           stopEvent={plan.stopEvent}
         />
       ) : null}
+      <FixturesCard counts={fixtureCounts} squadSize={squad.length} />
       <SeasonCard
         sets={sets}
         deadlinesLeft={plan?.deadlinesLeft ?? null}
