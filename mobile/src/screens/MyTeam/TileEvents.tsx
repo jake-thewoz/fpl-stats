@@ -42,23 +42,45 @@ export function TileEvents({ decor }: { decor: TileDecor }) {
         <EventIcon key={i} event={event} colors={colors} />
       ))}
       {pips.length > 0 ? (
-        <View style={styles.tilePips}>
-          {pips.map((confirmed, i) => (
-            <View
-              key={i}
-              style={[
-                styles.tilePip,
-                confirmed ? styles.tilePipConfirmed : styles.tilePipProvisional,
-              ]}
-            />
-          ))}
-        </View>
+        <BonusPips
+          confirmed={decor.bonusConfirmed}
+          provisional={decor.bonusProvisional}
+        />
       ) : null}
     </View>
   );
 }
 
-function EventIcon({ event, colors }: { event: TileEvent; colors: Colors }) {
+/** Gold bonus pips: solid once confirmed, hollow while provisional. */
+export function BonusPips({
+  confirmed,
+  provisional,
+}: {
+  confirmed: number;
+  provisional: number;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const pips = [
+    ...Array.from({ length: confirmed }, () => true),
+    ...Array.from({ length: provisional }, () => false),
+  ];
+  return (
+    <View style={styles.tilePips}>
+      {pips.map((solid, i) => (
+        <View
+          key={i}
+          style={[
+            styles.tilePip,
+            solid ? styles.tilePipConfirmed : styles.tilePipProvisional,
+          ]}
+        />
+      ))}
+    </View>
+  );
+}
+
+/** One match event's icon, as drawn under a pitch tile. */
+export function EventIcon({ event, colors }: { event: TileEvent; colors: Colors }) {
   const ink = colors.onGood;
   switch (event) {
     case 'goal':

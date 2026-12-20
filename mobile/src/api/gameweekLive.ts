@@ -1,5 +1,20 @@
 import { requestJson } from './http';
 
+/** One scoring line from FPL's own breakdown, e.g. 2 goals worth 10. */
+export type ExplainStat = {
+  /** FPL's stat id, e.g. `'goals_scored'`, `'defensive_contribution'`. */
+  identifier: string;
+  value: number;
+  points: number;
+};
+
+/** How a player's points in one fixture were made up. Two in a double
+ *  gameweek. */
+export type FixtureExplain = {
+  fixture: number;
+  stats: ExplainStat[];
+};
+
 export type GameweekLiveElement = {
   id: number;
   total_points: number;
@@ -24,6 +39,10 @@ export type GameweekLiveElement = {
    *  NOT inside `total_points`. 0 once confirmed; null when the backend
    *  couldn't work it out. */
   provisional_bonus: number | null;
+  /** FPL's per-fixture scoring breakdown. Absent from responses saved
+   *  before the backend passed it through; empty when the backend's
+   *  cached copy predates it. */
+  explain?: FixtureExplain[];
 };
 
 export type GameweekLiveResponse = {

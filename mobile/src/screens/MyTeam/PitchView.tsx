@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, View, type LayoutChangeEvent } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { Text } from '../../components/Text';
 import { PullToRefresh } from '../../components/PullToRefresh';
 import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
@@ -14,6 +13,7 @@ import {
   type LineupSlot,
   type PitchStat,
 } from './lineup';
+import { CrownBadge, StarBadge } from './PitchBadges';
 import { PitchMarkings } from './PitchMarkings';
 import { makeStyles } from './styles';
 import type { TileDecor } from './tileDecor';
@@ -29,6 +29,11 @@ type Props = {
   decor?: ReadonlyMap<number, TileDecor>;
   refreshing: boolean;
   onRefresh: () => void;
+  /** Tap a tile: opens the player's points breakdown. Omit to leave the
+   *  tiles inert (a suggestion has no points to explain). */
+  onPressPlayer?: (slot: LineupSlot) => void;
+  /** Shows a Key pill on the pitch that opens the symbol guide. */
+  onOpenKey?: () => void;
 };
 
 type Marker = { glyph: string; label: string };
@@ -44,16 +49,16 @@ const AUTO_SUB_MARKERS: Record<NonNullable<TileDecor['autoSub']>, Marker> = {
   out: { glyph: '↓', label: 'auto-subbed off' },
 };
 
-// Badge artwork, sized to sit on a 30px shirt.
-const CROWN_WIDTH = 18;
-const CROWN_HEIGHT = 14;
-const CROWN = 'M1 12 L2 3 L6 7 L9 1 L12 7 L16 3 L17 12 Z';
-const STAR_SIZE = 14;
-const STAR =
-  'M12 2 L14.9 8.6 L22 9.3 L16.6 14 L18.2 21 L12 17.3 L5.8 21 L7.4 14 L2 9.3 L9.1 8.6 Z';
-
 /** Starting XI laid out by position on a pitch, bench card below. */
-export function PitchView({ lineup, getStat, decor, refreshing, onRefresh }: Props) {
+export function PitchView({
+  lineup,
+  getStat,
+  decor,
+  refreshing,
+  onRefresh,
+  onPressPlayer,
+  onOpenKey,
+}: Props) {
   const styles = useThemedStyles(makeStyles);
   const bands = startersByPosition(lineup);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -72,6 +77,17 @@ export function PitchView({ lineup, getStat, decor, refreshing, onRefresh }: Pro
       <View style={styles.pitch} onLayout={onLayout}>
         <PitchMarkings width={size.width} height={size.height} />
         <Text style={styles.formationLabel}>{formationLabel(lineup)}</Text>
+        {onOpenKey ? (
+          <Pressable
+            onPress={onOpenKey}
+            hitSlop={8}
+            style={({ pressed }) => [styles.keyPill, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Pitch key: what the symbols mean"
+          >
+            <Text style={styles.keyPillText}>Key</Text>
+          </Pressable>
+        ) : null}
         {bands.map((band) => (
           <View key={band.position} style={styles.pitchBand}>
             {band.slots.map((slot) => (
@@ -81,6 +97,7 @@ export function PitchView({ lineup, getStat, decor, refreshing, onRefresh }: Pro
                 stat={getStat(slot)}
                 decor={decor?.get(slot.row.id)}
                 onPitch
+                onPress={onPressPlayer}
               />
             ))}
           </View>
@@ -97,6 +114,7 @@ export function PitchView({ lineup, getStat, decor, refreshing, onRefresh }: Pro
                 stat={getStat(slot)}
                 decor={decor?.get(slot.row.id)}
                 onPitch={false}
+                onPress={onPressPlayer}
               />
             ))}
           </View>
@@ -111,6 +129,7 @@ function PlayerTile({
   stat,
   decor,
   onPitch,
+  onPress,
 }: {
   slot: LineupSlot;
   stat: PitchStat;
@@ -118,6 +137,7 @@ function PlayerTile({
   /** Starters sit on the grass with a glass name plate; the bench sits
    *  on a surface card with a raised one. */
   onPitch: boolean;
+  onPress?: (slot: LineupSlot) => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
@@ -129,8 +149,9 @@ function PlayerTile({
       ? heatColor(stat.value, stat.heatCeiling, colors)
       : null;
 
-  return (
-    <View style={[styles.tile, decor?.autoSub === 'out' ? styles.tileSubbedOff : null]}>
+  const tileStyle = [styles.tile, decor?.autoSub === 'out' ? styles.tileSubbedOff : null];
+  const body = (
+    <>
       <View style={styles.shirt}>
         {decor?.returned ? <View style={styles.tileGlow} /> : null}
         {/* Wrapped so it stacks above the glow: on web an absolutely
@@ -139,38 +160,13 @@ function PlayerTile({
           <ClubShirt teamShort={slot.row.team} size={CLUB_SHIRT_SIZE.pitch} />
         </View>
         {decor?.isTopScorer ? (
-          <Svg
-            width={CROWN_WIDTH}
-            height={CROWN_HEIGHT}
-            viewBox="0 0 18 14"
+          <CrownBadge
             style={styles.tileCrown}
             accessibilityLabel="top scorer in your team"
-          >
-            <Path
-              d={CROWN}
-              fill={colors.warning}
-              stroke={colors.onWarning}
-              strokeWidth={1}
-              strokeLinejoin="round"
-            />
-          </Svg>
+          />
         ) : null}
         {decor?.inDreamTeam ? (
-          <Svg
-            width={STAR_SIZE}
-            height={STAR_SIZE}
-            viewBox="0 0 24 24"
-            style={styles.tileStar}
-            accessibilityLabel="in FPL's Dream Team"
-          >
-            <Path
-              d={STAR}
-              fill={colors.calm}
-              stroke={colors.onHero}
-              strokeWidth={1.6}
-              strokeLinejoin="round"
-            />
-          </Svg>
+          <StarBadge style={styles.tileStar} accessibilityLabel="in FPL's Dream Team" />
         ) : null}
         {change ? (
           <Text
@@ -227,6 +223,18 @@ function PlayerTile({
         {stat.text}
       </Text>
       {decor ? <TileEvents decor={decor} /> : null}
-    </View>
+    </>
+  );
+  if (onPress == null) return <View style={tileStyle}>{body}</View>;
+  return (
+    <Pressable
+      onPress={() => onPress(slot)}
+      style={({ pressed }) => [tileStyle, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`${slot.row.name}, ${stat.text}`}
+      accessibilityHint="Shows how these points were scored"
+    >
+      {body}
+    </Pressable>
   );
 }

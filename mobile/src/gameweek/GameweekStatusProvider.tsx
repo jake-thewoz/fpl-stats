@@ -78,3 +78,9 @@ export function useGameweekPhase(): GameweekPhase {
 export function useClubMatchStatus(teamShort: string): MatchStatus | undefined {
   return useContext(GameweekStatusContext).clubStatuses.get(teamShort);
 }
+
+/** Every club's match status this gameweek, by short name. Empty outside
+ *  a live gameweek. */
+export function useClubMatchStatuses(): ReadonlyMap<string, MatchStatus> {
+  return useContext(GameweekStatusContext).clubStatuses;
+}

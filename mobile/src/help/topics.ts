@@ -72,6 +72,16 @@ const LIVE_GAMEWEEK_SECTION: HelpSection = {
   intro: 'On the Yours pitch, each player shows what happened in their match.',
   entries: [
     {
+      term: 'Tap a player',
+      meaning:
+        "Opens how their points add up, line by line from FPL's own scoring: minutes, goals, clean sheet, bonus and so on, per match, with captaincy and provisional bonus shown separately.",
+    },
+    {
+      term: 'Key',
+      meaning:
+        'The Key button on the pitch lists every symbol, how it scores, and who in your team has each one this gameweek.',
+    },
+    {
       term: 'Icons under a player',
       meaning:
         'A ball for each goal, a boot for each assist, a mint shield for a clean sheet, a blue shield for defensive contribution points, and yellow or red cards. A ball ringed mint is a penalty save, ringed coral a penalty miss; a coral ball is an own goal.',
@@ -130,9 +140,9 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
         title: 'Your squad',
         entries: [
           {
-            term: 'Pitch / List',
+            term: 'Pitch / List / Gameweeks',
             meaning:
-              'Pitch shows your XI by position with the bench below. List shows all fifteen as a sortable table with any stats you like.',
+              "The three icons at the top switch views. Pitch shows your XI by position with the bench below. List shows all fifteen as a sortable table with any stats you like. Gameweeks shows each player's xP over the coming gameweeks.",
           },
           {
             term: 'pts',
@@ -140,9 +150,14 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
               'On the Yours pitch, what each player has scored this gameweek, captaincy and provisional bonus included.',
           },
           {
-            term: 'Yours / Suggested',
+            term: 'Yours / Suggested / Wildcard',
             meaning:
-              "Yours is the lineup you picked on FPL. Suggested is the best starting XI and captain this app can make from your squad for the next gameweek. It doesn't change anything on FPL; copy it over yourself if you like it.",
+              'Yours is the lineup you picked on FPL. Suggested is the best starting XI and captain this app can make from your squad for the next gameweek. Wildcard is the best fifteen it can build from every player within your budget. Neither changes anything on FPL; copy them over yourself if you like them.',
+          },
+          {
+            term: 'Details ›',
+            meaning:
+              'On Suggested and Wildcard, the line above the pitch sums up the lineup. Tap it to pick what it optimises for, set the wildcard budget, and see who comes in and out.',
           },
           {
             term: 'xP / Form / PPG',

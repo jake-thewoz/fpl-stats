@@ -22,6 +22,14 @@ const GLOW_OPACITY = 0.4;
 const GLOW_SHADOW_RADIUS = 8;
 // Tile sitting out after an auto-sub: present but clearly not counting.
 const SUBBED_OFF_OPACITY = 0.55;
+// The points sheet's icon column: wide enough for three bonus pips.
+const SHEET_ICON_BOX = 28;
+// The composition bar under the sheet's total.
+const SHEET_BAR_HEIGHT = 6;
+// Provisional bonus in the bar: amber, but visibly not settled.
+const SHEET_BAR_PROVISIONAL_OPACITY = 0.45;
+// The sheet's headline total: big, but below the score card's.
+const SHEET_HERO_SIZE = 40;
 // Keeps the pitch from stretching into a letterbox on wide web layouts.
 const PITCH_MAX_WIDTH = 520;
 
@@ -144,10 +152,9 @@ export const makeStyles = (colors: Colors) =>
       lineHeight: 16,
     },
 
-    controlBar: {
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
-    },
+    // Separates the list's filters from the score card, as the pitch's
+    // lineup tabs are.
+    tableControls: { paddingTop: spacing.md },
     pressed: effects.pressedSubtle,
 
     // Used by MyTeamNameCell — the pinned-name column rendered by
@@ -191,6 +198,20 @@ export const makeStyles = (colors: Colors) =>
       fontWeight: '700',
       color: colors.pitchLine,
     },
+    // Mirrors the formation label in the opposite corner.
+    keyPill: {
+      position: 'absolute',
+      top: spacing.sm,
+      right: spacing.md,
+      zIndex: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.hairline,
+      borderRadius: radius.lg,
+      backgroundColor: colors.pitchTile,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.pitchTileEdge,
+    },
+    keyPillText: { fontSize: fontSize.xs, fontWeight: '700', color: colors.onHero },
     pitchBand: {
       flexDirection: 'row',
       justifyContent: 'space-evenly',
@@ -247,6 +268,8 @@ export const makeStyles = (colors: Colors) =>
       textAlign: 'center',
     },
     armbandOnPitch: { borderColor: colors.pitchStripe },
+    // The same badge drawn inline, in the key.
+    armbandStatic: { position: 'relative', borderColor: colors.surface },
     armbandOnBench: { borderColor: colors.surface },
     // Mirrors playerBadge's compact pill, pinned to the opposite corner
     // from the armband.
@@ -261,6 +284,7 @@ export const makeStyles = (colors: Colors) =>
       borderRadius: 4,
       overflow: 'hidden',
     },
+    changeMarkerStatic: { position: 'relative', top: undefined, left: undefined },
     changeMarkerIn: { backgroundColor: colors.good, color: colors.onGood },
     changeMarkerOut: { backgroundColor: colors.bad, color: colors.onBad },
     // An FPL auto-sub: the same marker, low on the shirt so it doesn't
@@ -314,18 +338,41 @@ export const makeStyles = (colors: Colors) =>
       alignItems: 'center',
       gap: spacing.md,
     },
-    lineupControlsRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      flexWrap: 'wrap',
-      gap: spacing.md,
-    },
     lineupSummary: {
       fontSize: fontSize.sm2,
       fontWeight: '600',
       color: colors.textPrimary,
     },
-    lineupSummaryNote: { fontSize: fontSize.sm, color: colors.textMuted },
+    // The tight line above the pitch that opens the lineup's details.
+    summaryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.base,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    summaryText: {
+      ...fontRole.numeric,
+      flex: 1,
+      fontSize: fontSize.sm2,
+      fontWeight: '600',
+      color: colors.textPrimary,
+    },
+    summaryAction: {
+      fontSize: fontSize.sm2,
+      fontWeight: '700',
+      color: colors.accentText,
+    },
+    budgetValue: {
+      ...fontRole.numeric,
+      fontSize: fontSize.lg,
+      fontWeight: '800',
+      color: colors.textPrimary,
+    },
 
     tileName: {
       alignSelf: 'stretch',
@@ -362,6 +409,126 @@ export const makeStyles = (colors: Colors) =>
       fontSize: fontSize.sm,
       fontWeight: '800',
       color: colors.textPrimary,
+    },
+
+    // ---- Points sheet and pitch key ------------------------------------
+    sheetPlayer: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    sheetPlayerText: { flex: 1 },
+    sheetPlayerName: {
+      ...fontRole.display,
+      fontSize: fontSize.xl,
+      color: colors.textPrimary,
+    },
+    sheetPlayerMeta: { fontSize: fontSize.sm, color: colors.textMuted },
+    sheetHero: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.md },
+    sheetHeroValue: {
+      ...fontRole.numeric,
+      fontWeight: '800',
+      fontSize: SHEET_HERO_SIZE,
+      lineHeight: SHEET_HERO_SIZE,
+      color: colors.textPrimary,
+    },
+    sheetHeroCaption: { paddingBottom: spacing.xs },
+    sheetHeroWaiting: {
+      ...fontRole.display,
+      fontSize: fontSize.xxl,
+      color: colors.textMuted,
+    },
+    sheetHeroUnit: { fontSize: fontSize.sm2, fontWeight: '600', color: colors.textMuted },
+    sheetHeroSub: { fontSize: fontSize.sm, fontWeight: '600', color: colors.accentText },
+    sheetBar: {
+      flexDirection: 'row',
+      height: SHEET_BAR_HEIGHT,
+      borderRadius: SHEET_BAR_HEIGHT / 2,
+      overflow: 'hidden',
+      gap: spacing.hairline,
+    },
+    sheetBarProvisional: { opacity: SHEET_BAR_PROVISIONAL_OPACITY },
+    sheetCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.base,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      gap: spacing.sm,
+    },
+    sheetFixtureHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    sheetFixtureLabel: {
+      ...fontRole.numeric,
+      fontSize: fontSize.sm2,
+      fontWeight: '700',
+      color: colors.textPrimary,
+    },
+    sheetStatusPill: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 1,
+      borderRadius: radius.sm,
+      overflow: 'hidden',
+      backgroundColor: colors.surfaceRaised,
+      color: colors.textMuted,
+      fontSize: fontSize.xs,
+      fontWeight: '700',
+    },
+    sheetStatusPillLive: { backgroundColor: colors.good, color: colors.onGood },
+    sheetSubtotal: {
+      ...fontRole.numeric,
+      fontSize: fontSize.sm2,
+      fontWeight: '800',
+      color: colors.textPrimary,
+    },
+    sheetFlex: { flex: 1 },
+    sheetLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    // Icons sit on the pitch's glass so they look as they do on a tile.
+    sheetIconBox: {
+      width: SHEET_ICON_BOX,
+      height: SHEET_ICON_BOX,
+      borderRadius: radius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.pitch,
+    },
+    sheetGlyph: { fontSize: fontSize.sm2, fontWeight: '700', color: colors.onHero },
+    // Minutes played, in the icon box: "90′" has to fit 28px.
+    sheetMinutesGlyph: {
+      ...fontRole.numeric,
+      fontSize: fontSize.xs,
+      fontWeight: '700',
+      color: colors.onHero,
+    },
+    sheetLineLabel: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary },
+    sheetLineDetail: { fontSize: fontSize.sm, color: colors.textMuted },
+    sheetLinePoints: {
+      ...fontRole.numeric,
+      fontSize: fontSize.md,
+      fontWeight: '700',
+      color: colors.goodText,
+    },
+    sheetLineNegative: { color: colors.badText },
+    sheetStrong: { fontWeight: '800', color: colors.textPrimary },
+    sheetNote: { fontSize: fontSize.sm2, lineHeight: 18, color: colors.textMuted },
+    sheetLink: { fontSize: fontSize.sm2, fontWeight: '600', color: colors.accentText },
+    sheetSectionTitle: {
+      marginBottom: spacing.sm,
+      fontSize: fontSize.xs,
+      fontWeight: '700',
+      letterSpacing: CAPS_LETTER_SPACING,
+      textTransform: 'uppercase',
+      color: colors.textMuted,
+    },
+    sheetKeyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+    sheetKeyMeaning: { fontSize: fontSize.sm, lineHeight: 16, color: colors.textMuted },
+    sheetKeyHolders: {
+      fontSize: fontSize.sm,
+      fontWeight: '600',
+      color: colors.accentText,
+    },
+    sheetGlowSwatch: {
+      width: spacing.lg2,
+      height: spacing.lg2,
+      borderRadius: spacing.lg2 / 2,
+      backgroundColor: colors.good,
+      opacity: GLOW_OPACITY,
     },
 
     emptyContainer: {

@@ -4,7 +4,8 @@ Returns per-player points, minutes and match events for a gameweek. FPL's
 upstream endpoint (``/event/{gw}/live/``) returns a nested structure per
 element with a full per-stat breakdown; we flatten it to the fields My Team
 draws (points, minutes, goals, assists, clean sheets, cards, bonus, ...)
-so mobile clients don't have to walk the ``stats`` / ``explain`` tree.
+so mobile clients don't have to walk the ``stats`` tree. The per-fixture
+``explain`` is passed through, trimmed, for the app's points breakdown.
 
 Provisional bonus
 -----------------
@@ -194,26 +195,50 @@ def _defensive_contribution_points(explain: Iterable[dict[str, Any]]) -> int:
     )
 
 
+def _explain(explain: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """FPL's explain with only the fields the app reads, values coerced
+    to ints. Fixtures without an id are dropped."""
+    out = []
+    for fixture in explain:
+        fixture_id = fixture.get("fixture")
+        if fixture_id is None:
+            continue
+        out.append({
+            "fixture": _int(fixture_id),
+            "stats": [
+                {
+                    "identifier": str(stat.get("identifier")),
+                    "value": _int(stat.get("value")),
+                    "points": _int(stat.get("points")),
+                }
+                for stat in fixture.get("stats") or []
+                if stat.get("identifier")
+            ],
+        })
+    return out
+
+
 def _flatten_raw(
     raw: dict[str, Any], bonus: dict[int, int] | None,
 ) -> GameweekLive:
     """FPL returns ``{elements: [{id, stats: {...}, explain: [...]}]}``.
-    We keep the stats My Team shows, drop the rest, and fold in the
-    provisional bonus (None throughout when ``bonus`` is None)."""
+    We keep the stats My Team shows and the per-fixture explain (for the
+    points breakdown), drop the rest, and fold in the provisional bonus
+    (None throughout when ``bonus`` is None)."""
     elements = []
     for el in raw.get("elements") or []:
         stats = el.get("stats") or {}
         element_id = el["id"]
+        explain = el.get("explain") or []
         elements.append(GameweekLiveElement(
             id=element_id,
             total_points=_int(stats.get("total_points")),
             minutes=_int(stats.get("minutes")),
             **{name: _int(stats.get(name)) for name in COUNT_STATS},
-            defensive_contribution_points=_defensive_contribution_points(
-                el.get("explain") or [],
-            ),
+            defensive_contribution_points=_defensive_contribution_points(explain),
             in_dreamteam=bool(stats.get("in_dreamteam")),
             provisional_bonus=None if bonus is None else bonus.get(element_id, 0),
+            explain=_explain(explain),
         ))
     return GameweekLive(elements=elements)
 

@@ -354,6 +354,44 @@ def test_miss_keeps_match_event_stats(mock_table, patch_fetch, frozen_time):
     assert el["in_dreamteam"] is True
     assert el["defensive_contribution_points"] == 2
     assert el["provisional_bonus"] == 0
+    assert el["explain"] == [{"fixture": 7, "stats": [
+        {"identifier": "minutes", "value": 90, "points": 2},
+        {"identifier": "defensive_contribution", "value": 12, "points": 2},
+    ]}]
+
+
+def test_miss_passes_explain_per_fixture_and_drops_junk(
+    mock_table, patch_fetch, frozen_time,
+):
+    mock_table.get_item.return_value = {}
+    patch_fetch.return_value = {"elements": [{
+        "id": 301,
+        "stats": {"minutes": 180, "total_points": 9},
+        "explain": [
+            {"fixture": 7, "stats": [
+                {"identifier": "minutes", "points": 2, "value": 90},
+                {"identifier": "goals_scored", "points": 5, "value": 1,
+                 "points_modification": 0},
+                {"points": 1, "value": 1},  # no identifier: dropped
+            ]},
+            {"fixture": 8, "stats": [
+                {"identifier": "minutes", "points": "2", "value": None},
+            ]},
+            {"stats": []},  # no fixture id: dropped
+        ],
+    }]}
+
+    body = json.loads(lambda_handler(_event(), None)["body"])
+
+    assert body["elements"][0]["explain"] == [
+        {"fixture": 7, "stats": [
+            {"identifier": "minutes", "value": 90, "points": 2},
+            {"identifier": "goals_scored", "value": 1, "points": 5},
+        ]},
+        {"fixture": 8, "stats": [
+            {"identifier": "minutes", "value": 0, "points": 2},
+        ]},
+    ]
 
 
 def test_hit_on_row_cached_before_new_fields_fills_defaults(
@@ -369,6 +407,7 @@ def test_hit_on_row_cached_before_new_fields_fills_defaults(
     assert el["goals_scored"] == 0
     assert el["in_dreamteam"] is False
     assert el["provisional_bonus"] is None
+    assert el["explain"] == []
 
 
 # ---- Provisional bonus -------------------------------------------------------
