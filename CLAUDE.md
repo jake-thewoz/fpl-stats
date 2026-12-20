@@ -26,6 +26,10 @@ fpl-stats/
 
 A `shared/` package for cross-boundary types will be introduced the first time a type genuinely needs to be shared between mobile and backend — not before.
 
+## Owner's FPL team
+
+The owner's FPL team ID is **1901120**. Use it whenever a mock-up, design or test fixture shows "my team": pull the real squad (`/api/entry/1901120/event/{gw}/picks/`, plus `bootstrap-static` and `event/{gw}/live`) rather than inventing players. From a cloud sandbox this needs `fantasy.premierleague.com` allowed in the environment's network settings.
+
 ## Commands
 
 ### Mobile (`cd mobile`)
