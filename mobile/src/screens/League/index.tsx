@@ -229,8 +229,27 @@ export default function LeagueScreen(_props: Props) {
     );
   }
 
+  const table = (
+    <View style={{ width: layout.width }}>
+      <ColumnHeader
+        widths={layout.widths}
+        sort={sort}
+        onSort={(key) => setSort((current) => nextTableSort(current, key))}
+      />
+      {sortedTeams.map((club) => (
+        <ClubRow
+          key={club.id}
+          club={club}
+          widths={layout.widths}
+          zone={tableZone(club.position, teams.length)}
+        />
+      ))}
+    </View>
+  );
   // Twenty rows: a plain ScrollView, so the table can sit in a sideways
-  // scroller of its own on screens too narrow for its minimum widths.
+  // scroller on screens too narrow for its minimum widths. Only then: a
+  // disabled scroller isn't harmless, as react-native-web gives it
+  // `touch-action: none`, and touches on the table stop scrolling the page.
   return (
     <ScrollView
       contentContainerStyle={styles.listContent}
@@ -241,27 +260,7 @@ export default function LeagueScreen(_props: Props) {
         {spread ? <SpreadStrip spread={spread} /> : null}
       </View>
       <View style={styles.tableArea} onLayout={onTableLayout}>
-        <ScrollView
-          horizontal
-          scrollEnabled={layout.scrolls}
-          showsHorizontalScrollIndicator={layout.scrolls}
-        >
-          <View style={{ width: layout.width }}>
-            <ColumnHeader
-              widths={layout.widths}
-              sort={sort}
-              onSort={(key) => setSort((current) => nextTableSort(current, key))}
-            />
-            {sortedTeams.map((club) => (
-              <ClubRow
-                key={club.id}
-                club={club}
-                widths={layout.widths}
-                zone={tableZone(club.position, teams.length)}
-              />
-            ))}
-          </View>
-        </ScrollView>
+        {layout.scrolls ? <ScrollView horizontal>{table}</ScrollView> : table}
       </View>
     </ScrollView>
   );
