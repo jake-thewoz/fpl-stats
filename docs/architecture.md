@@ -71,6 +71,7 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 | `fpl#player_history#{id}` | `gw#{round:03d}#fixture#{fixture}`, `season_summary#{season}` | `ingest_player_history` | xP analyzer, transfers, offline fit scripts | weekly |
 | `analytics#player_form` | `{player_id}` | `analyze_player_form` | `analytics_player_form`, transfers | daily |
 | `analytics#player_xp_v2` | `{player_id}` | `analyze_player_xp_v2` | `analytics_players_xp`, transfers | daily |
+| `league#live_fixtures` | `latest` | `league_table` | same | TTL 60 s; fetched only while a match is in its live window or still in play |
 | `entry#{teamId}` | `latest` | `entry`, transfers | same | TTL 30 min; 60 s while a match is live |
 | `entry#{teamId}#gw#{gw}` | `latest` | `entry_gameweek`, transfers | same | TTL 30 min |
 | `entry#{teamId}#history` | `latest` | transfers, `entry_chips` | same | TTL 30 min |
@@ -97,7 +98,7 @@ All routes are `GET`. Lambdas marked **cache-aside** call FPL on a miss; the res
 | `/health` | `health` | no table access | nothing in the app; smoke tests |
 | `/gameweek/current` | `gameweek_current` | cache only | every tab (gameweek banner, ● / ✓ markers), Gameweek fixtures screen |
 | `/fixtures/upcoming` | `fixtures_upcoming` | cache only | Players (gameweek grid, fixture strip), My Team (fixture strip), Friends (favourite club shirts), Plan (doubles and blanks to GW38 via `?count=38`) |
-| `/league/table` | `league_table` | cache only | League (the Premier League table, worked out from finished fixtures; a match counts from the final whistle via `finished_provisional`. Each club also carries every match score, oldest first, for the Form chart) |
+| `/league/table` | `league_table` | cache, plus FPL `/fixtures/?event={gw}` during matches | League (the Premier League table as it stands: finished fixtures count from the final whistle via `finished_provisional`, and matches in play count at their current score, shown in each club's `live` block. While a match is on, fresher fixtures are laid over the ingest's, cached 60 s under `league#live_fixtures`, and the top-level `live` flag tells the app to poll. Each club also carries every settled match score, oldest first, for the Form chart) |
 | `/players` | `players` | cache only | My Team, Players, Transfers, Friend Team |
 | `/players/stats` | `players_stats` | cache only | Players and My Team extra columns |
 | `/entry/{teamId}` | `entry` | cache-aside, 15 s timeout | My Team, Players, Friends |

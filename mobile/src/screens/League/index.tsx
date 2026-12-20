@@ -8,21 +8,28 @@ import { LoadingView } from '../../components/LoadingView';
 import { PullToRefresh } from '../../components/PullToRefresh';
 import { SegmentedControl, type SegmentOption } from '../../components/SegmentedControl';
 import { stripPercent } from '../../components/stripScale';
-import type { LeagueTableClub, MatchResult } from '../../api/leagueTable';
+import type { LeagueTableClub, LiveMatch } from '../../api/leagueTable';
+import { useGameweekPhase } from '../../gameweek/GameweekStatusProvider';
 import { useQueryState } from '../../hooks/useQueryState';
 import {
+  formStrip,
   formatGoalDifference,
+  formatLiveScore,
   ladderBand,
   ladderRows,
+  liveMatches,
+  liveScoreLabel,
   pointsSpread,
-  recentResults,
+  tableRefetchInterval,
   tableZone,
   tallestStack,
+  type FormStripItem,
   type LadderRow,
   type Spread,
   type TableZone,
 } from '../../league/table';
 import type { LeagueScreenProps } from '../../navigation/types';
+import { LIVE_STALE_MS } from '../../query/client';
 import { leagueTableQuery } from '../../query/queries';
 import {
   effects,
@@ -58,6 +65,11 @@ const EMPTY_LADDER_ROW_OPACITY = 0.35;
 // How strongly a band's mint or coral shows through the background, for
 // rows within one win and within two.
 const BAND_TINT_BY_WINS: Record<number, number> = { 1: 0.24, 2: 0.1 };
+// The mint dot on the shirt of a club playing now, ringed in the page
+// colour so it stands off the shirt.
+const LIVE_DOT_SIZE = 8;
+const LIVE_DOT_RING = 1.5;
+const LIVE_PILL_BORDER = 1.5;
 
 type LeagueView = 'table' | 'ladder' | 'form';
 const VIEW_OPTIONS: readonly SegmentOption<LeagueView>[] = [
@@ -68,7 +80,12 @@ const VIEW_OPTIONS: readonly SegmentOption<LeagueView>[] = [
 
 export default function LeagueScreen(_props: Props) {
   const styles = useThemedStyles(makeStyles);
-  const tableQuery = useQuery(leagueTableQuery());
+  const gameweekLive = useGameweekPhase().kind === 'live';
+  const tableQuery = useQuery({
+    ...leagueTableQuery(),
+    refetchInterval: (query) =>
+      tableRefetchInterval(query.state.data?.live === true, gameweekLive, LIVE_STALE_MS),
+  });
   const { state, refreshing, onRefresh, onRetry } = useQueryState(
     [tableQuery],
     tableQuery.data,
@@ -81,6 +98,10 @@ export default function LeagueScreen(_props: Props) {
   );
   const ladder = useMemo(
     () => (tableQuery.data ? ladderRows(tableQuery.data.teams) : []),
+    [tableQuery.data],
+  );
+  const live = useMemo(
+    () => liveMatches(tableQuery.data?.teams ?? []),
     [tableQuery.data],
   );
 
@@ -99,9 +120,16 @@ export default function LeagueScreen(_props: Props) {
   const header = (
     <>
       <SegmentedControl options={VIEW_OPTIONS} value={view} onChange={setView} />
-      <Text style={styles.caption}>
-        {gameweek == null ? 'No matches played yet' : `Results up to GW${gameweek}`}
-      </Text>
+      {live.size > 0 ? (
+        <Text style={styles.caption}>
+          <Text style={styles.liveText}>● </Text>
+          {liveCaption(live.size)}
+        </Text>
+      ) : (
+        <Text style={styles.caption}>
+          {gameweek == null ? 'No matches played yet' : `Results up to GW${gameweek}`}
+        </Text>
+      )}
     </>
   );
   const refreshControl = <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} />;
@@ -126,6 +154,7 @@ export default function LeagueScreen(_props: Props) {
         renderItem={({ item }) => (
           <LadderRowView
             row={item}
+            live={live}
             selectedPoints={selectedPoints}
             onPress={() =>
               setSelectedPoints((current) =>
@@ -134,7 +163,7 @@ export default function LeagueScreen(_props: Props) {
             }
           />
         )}
-        extraData={selectedPoints}
+        extraData={[selectedPoints, live]}
         ListHeaderComponent={
           <View style={[styles.header, styles.ladderHeader]}>
             {header}
@@ -172,10 +201,12 @@ export default function LeagueScreen(_props: Props) {
 
 function LadderRowView({
   row,
+  live,
   selectedPoints,
   onPress,
 }: {
   row: LadderRow;
+  live: ReadonlyMap<string, LiveMatch>;
   selectedPoints: number | null;
   onPress: () => void;
 }) {
@@ -192,9 +223,13 @@ function LadderRowView({
           BAND_TINT_BY_WINS[band.wins],
         )
       : undefined;
+  const spoken = row.clubs.map((shortName) => {
+    const match = live.get(shortName);
+    return match ? `${shortName}, ${liveScoreLabel(match)}` : shortName;
+  });
   const label =
     row.clubs.length > 0
-      ? `${row.points} points: ${row.clubs.join(', ')}`
+      ? `${row.points} points: ${spoken.join('; ')}`
       : `${row.points} points: no club`;
   return (
     <Pressable
@@ -214,12 +249,25 @@ function LadderRowView({
         {row.points}
       </Text>
       <View style={styles.ladderClubs}>
-        {row.clubs.map((shortName) => (
-          <View key={shortName} style={styles.ladderChip}>
-            <ClubShirt teamShort={shortName} size={CLUB_SHIRT_SIZE.strip} />
-            <Text style={styles.ladderChipName}>{shortName}</Text>
-          </View>
-        ))}
+        {row.clubs.map((shortName) => {
+          const match = live.get(shortName);
+          return (
+            <View
+              key={shortName}
+              style={[styles.ladderChip, match && styles.ladderChipLive]}
+            >
+              <LiveShirt
+                teamShort={shortName}
+                size={CLUB_SHIRT_SIZE.strip}
+                live={match != null}
+              />
+              <Text style={styles.ladderChipName}>{shortName}</Text>
+              {match ? (
+                <Text style={styles.ladderChipScore}>{formatLiveScore(match)}</Text>
+              ) : null}
+            </View>
+          );
+        })}
       </View>
     </Pressable>
   );
@@ -256,6 +304,31 @@ function SpreadStrip({ spread }: { spread: Spread }) {
   );
 }
 
+/** "1 match in play · table as it stands". Two clubs to a match. */
+function liveCaption(clubsPlaying: number): string {
+  const matches = Math.ceil(clubsPlaying / 2);
+  return `${matches} ${matches === 1 ? 'match' : 'matches'} in play · table as it stands`;
+}
+
+/** A club's shirt, with a mint dot on its shoulder while it's playing. */
+function LiveShirt({
+  teamShort,
+  size,
+  live,
+}: {
+  teamShort: string;
+  size: number;
+  live: boolean;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View>
+      <ClubShirt teamShort={teamShort} size={size} />
+      {live ? <View style={styles.liveDot} /> : null}
+    </View>
+  );
+}
+
 function ColumnHeader() {
   const styles = useThemedStyles(makeStyles);
   return (
@@ -273,8 +346,20 @@ function ColumnHeader() {
 
 function ClubRow({ club, zone }: { club: LeagueTableClub; zone: TableZone }) {
   const styles = useThemedStyles(makeStyles);
+  const live = club.live ?? null;
   return (
-    <View style={styles.row}>
+    <View
+      style={styles.row}
+      accessible
+      accessibilityLabel={[
+        `${club.position}. ${club.name}`,
+        `${club.points} points from ${club.played}`,
+        `goal difference ${formatGoalDifference(club.goal_difference)}`,
+        live ? liveScoreLabel(live) : null,
+      ]
+        .filter(Boolean)
+        .join(', ')}
+    >
       <View
         style={[
           styles.zoneEdge,
@@ -286,7 +371,11 @@ function ClubRow({ club, zone }: { club: LeagueTableClub; zone: TableZone }) {
         {club.position}
       </Text>
       <View style={styles.club}>
-        <ClubShirt teamShort={club.short_name} size={CLUB_SHIRT_SIZE.listRow} />
+        <LiveShirt
+          teamShort={club.short_name}
+          size={CLUB_SHIRT_SIZE.listRow}
+          live={live != null}
+        />
         <Text style={styles.clubName} accessibilityLabel={club.name}>
           {club.short_name}
         </Text>
@@ -299,24 +388,33 @@ function ClubRow({ club, zone }: { club: LeagueTableClub; zone: TableZone }) {
         {club.points}
       </Text>
       <View style={styles.results}>
-        {recentResults(club.results).map((result, index) => (
-          <ResultPill key={index} result={result} />
+        {formStrip(club).map((item, index) => (
+          <ResultPill key={index} item={item} />
         ))}
       </View>
     </View>
   );
 }
 
-function ResultPill({ result }: { result: MatchResult }) {
+/** A settled result is a filled pill; the match in play is a mint outline
+ *  with its result as it stands, since it can still change. */
+function ResultPill({ item }: { item: FormStripItem }) {
   const styles = useThemedStyles(makeStyles);
+  if (item.live) {
+    return (
+      <View style={[styles.pill, styles.pillLive]}>
+        <Text style={[styles.pillText, styles.liveText]}>{item.result}</Text>
+      </View>
+    );
+  }
   const tone = {
     W: { fill: styles.pillWin, text: styles.pillWinText },
     D: { fill: styles.pillDraw, text: styles.pillDrawText },
     L: { fill: styles.pillLoss, text: styles.pillLossText },
-  }[result];
+  }[item.result];
   return (
     <View style={[styles.pill, tone.fill]}>
-      <Text style={[styles.pillText, tone.text]}>{result}</Text>
+      <Text style={[styles.pillText, tone.text]}>{item.result}</Text>
     </View>
   );
 }
@@ -390,6 +488,19 @@ const makeStyles = (colors: Colors) =>
     pillDrawText: { color: colors.textMuted },
     pillLoss: { backgroundColor: colors.bad },
     pillLossText: { color: colors.onBad },
+    pillLive: { borderWidth: LIVE_PILL_BORDER, borderColor: colors.goodText },
+    liveText: { color: colors.goodText },
+    liveDot: {
+      position: 'absolute',
+      top: -LIVE_DOT_RING,
+      right: -LIVE_DOT_SIZE / 2,
+      width: LIVE_DOT_SIZE,
+      height: LIVE_DOT_SIZE,
+      borderRadius: LIVE_DOT_SIZE / 2,
+      borderWidth: LIVE_DOT_RING,
+      borderColor: colors.background,
+      backgroundColor: colors.good,
+    },
     ladderHeader: { paddingBottom: spacing.md },
     ladderRow: {
       flexDirection: 'row',
@@ -426,5 +537,12 @@ const makeStyles = (colors: Colors) =>
       fontSize: fontSize.sm,
       fontWeight: '600',
       color: colors.textPrimary,
+    },
+    ladderChipLive: { borderColor: colors.goodText },
+    ladderChipScore: {
+      ...fontRole.numeric,
+      fontSize: fontSize.sm,
+      fontWeight: '600',
+      color: colors.goodText,
     },
   });
