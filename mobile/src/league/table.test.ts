@@ -1,7 +1,11 @@
 import type { LeagueTableClub, LiveMatch } from '../api/leagueTable';
 import {
+  DEFAULT_TABLE_SORT,
   RECENT_RESULT_COUNT,
+  formPoints,
   formStrip,
+  nextTableSort,
+  sortTable,
   formatGoalDifference,
   formatLiveScore,
   liveMatches,
@@ -170,5 +174,102 @@ describe('tableRefetchInterval', () => {
     expect(tableRefetchInterval(true, false, 60_000)).toBe(60_000);
     expect(tableRefetchInterval(false, true, 60_000)).toBe(60_000);
     expect(tableRefetchInterval(false, false, 60_000)).toBe(false);
+  });
+});
+
+const ranked = (
+  shortName: string,
+  position: number,
+  overrides: Partial<LeagueTableClub> = {},
+): LeagueTableClub => ({ ...club(shortName, 0), position, ...overrides });
+
+const codes = (clubs: LeagueTableClub[]) => clubs.map((c) => c.short_name);
+
+describe('nextTableSort', () => {
+  it('sorts a new column in its natural direction', () => {
+    expect(nextTableSort(DEFAULT_TABLE_SORT, 'points')).toEqual({
+      key: 'points',
+      dir: 'desc',
+    });
+    expect(nextTableSort({ key: 'points', dir: 'desc' }, 'club')).toEqual({
+      key: 'club',
+      dir: 'asc',
+    });
+  });
+
+  it('flips the column already sorted', () => {
+    expect(nextTableSort(DEFAULT_TABLE_SORT, 'position')).toEqual({
+      key: 'position',
+      dir: 'desc',
+    });
+    expect(nextTableSort({ key: 'form', dir: 'asc' }, 'form')).toEqual({
+      key: 'form',
+      dir: 'desc',
+    });
+  });
+});
+
+describe('formPoints', () => {
+  it('scores the strip shown, a match in play included', () => {
+    expect(formPoints({ results: ['L', 'W', 'D', 'W', 'L', 'L'], live: null })).toBe(7);
+    expect(
+      formPoints({
+        results: ['W', 'W', 'W', 'W', 'W'],
+        live: liveMatch({ result: 'L' }),
+      }),
+    ).toBe(12);
+  });
+});
+
+describe('sortTable', () => {
+  const clubs = [
+    ranked('ARS', 1, { played: 16, goal_difference: 10, results: ['L', 'L'] }),
+    ranked('LIV', 2, { played: 17, goal_difference: 12, results: ['W', 'W'] }),
+    ranked('BRE', 3, { played: 16, goal_difference: -2, results: ['W', 'D'] }),
+  ];
+
+  it('defaults to table order and reverses it', () => {
+    expect(codes(sortTable(clubs, DEFAULT_TABLE_SORT))).toEqual(['ARS', 'LIV', 'BRE']);
+    expect(codes(sortTable(clubs, { key: 'position', dir: 'desc' }))).toEqual([
+      'BRE',
+      'LIV',
+      'ARS',
+    ]);
+  });
+
+  it('sorts by each column', () => {
+    expect(codes(sortTable(clubs, { key: 'club', dir: 'asc' }))).toEqual([
+      'ARS',
+      'BRE',
+      'LIV',
+    ]);
+    expect(codes(sortTable(clubs, { key: 'goalDifference', dir: 'desc' }))).toEqual([
+      'LIV',
+      'ARS',
+      'BRE',
+    ]);
+    expect(codes(sortTable(clubs, { key: 'form', dir: 'desc' }))).toEqual([
+      'LIV',
+      'BRE',
+      'ARS',
+    ]);
+  });
+
+  it('keeps table order between level clubs either way round', () => {
+    expect(codes(sortTable(clubs, { key: 'played', dir: 'desc' }))).toEqual([
+      'LIV',
+      'ARS',
+      'BRE',
+    ]);
+    expect(codes(sortTable(clubs, { key: 'played', dir: 'asc' }))).toEqual([
+      'ARS',
+      'BRE',
+      'LIV',
+    ]);
+  });
+
+  it('leaves the input alone', () => {
+    sortTable(clubs, { key: 'club', dir: 'desc' });
+    expect(codes(clubs)).toEqual(['ARS', 'LIV', 'BRE']);
   });
 });

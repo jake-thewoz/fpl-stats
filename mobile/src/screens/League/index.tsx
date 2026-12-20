@@ -1,5 +1,12 @@
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Text } from '../../components/Text';
 import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
@@ -12,6 +19,8 @@ import type { LeagueTableClub, LiveMatch } from '../../api/leagueTable';
 import { useGameweekPhase } from '../../gameweek/GameweekStatusProvider';
 import { useQueryState } from '../../hooks/useQueryState';
 import {
+  DEFAULT_TABLE_SORT,
+  RECENT_RESULT_COUNT,
   formStrip,
   formatGoalDifference,
   formatLiveScore,
@@ -19,13 +28,17 @@ import {
   ladderRows,
   liveMatches,
   liveScoreLabel,
+  nextTableSort,
   pointsSpread,
+  sortTable,
   tableRefetchInterval,
   tableZone,
   tallestStack,
   type FormStripItem,
   type LadderRow,
   type Spread,
+  type TableSort,
+  type TableSortKey,
   type TableZone,
 } from '../../league/table';
 import type { LeagueScreenProps } from '../../navigation/types';
@@ -43,17 +56,40 @@ import {
   type Colors,
 } from '../../theme';
 import { FormView } from './FormView';
+import { TABLE_COLUMNS, tableLayout, type TableColumn } from './tableLayout';
 
 type Props = LeagueScreenProps;
 
-// Fixed column widths so every row's numbers line up under the header.
-const POSITION_WIDTH = 24;
-const CLUB_WIDTH = 72;
-const PLAYED_WIDTH = 26;
-const GOAL_DIFFERENCE_WIDTH = 36;
-const POINTS_WIDTH = 34;
 const ZONE_EDGE_WIDTH = 3;
 const RESULT_PILL_SIZE = 17;
+// Every row shares one set of column widths, so the numbers line up under
+// the header. Below these minimums the table scrolls sideways; above them
+// the spare width is shared by COLUMN_GROW, so the table fills the screen.
+const RESULTS_GAP = spacing.hairline;
+const COLUMN_MIN: Record<TableColumn, number> = {
+  position: 24,
+  club: 72,
+  played: 26,
+  goalDifference: 36,
+  points: 34,
+  // Five pills and their gaps, plus a little air after Pts.
+  form:
+    RECENT_RESULT_COUNT * RESULT_PILL_SIZE +
+    (RECENT_RESULT_COUNT - 1) * RESULTS_GAP +
+    spacing.md,
+};
+// Club takes the biggest share so names and numbers breathe; # stays put.
+const COLUMN_GROW: Record<TableColumn, number> = {
+  position: 0,
+  club: 2,
+  played: 1,
+  goalDifference: 1,
+  points: 1,
+  form: 1,
+};
+const ROW_GAP = spacing.sm;
+// The zone edge plus the gap after it and between each pair of columns.
+const ROW_FIXED = ZONE_EDGE_WIDTH + TABLE_COLUMNS.length * ROW_GAP;
 // Shirts level on points stack this far apart, so their outlines don't touch.
 const STRIP_STACK_STEP = CLUB_SHIRT_SIZE.strip + spacing.hairline;
 const STRIP_RAIL_HEIGHT = 1;
@@ -92,6 +128,20 @@ export default function LeagueScreen(_props: Props) {
   );
   const [view, setView] = useState<LeagueView>('table');
   const [selectedPoints, setSelectedPoints] = useState<number | null>(null);
+  const [sort, setSort] = useState<TableSort>(DEFAULT_TABLE_SORT);
+  const [tableWidth, setTableWidth] = useState(0);
+  const onTableLayout = useCallback(
+    (event: LayoutChangeEvent) => setTableWidth(event.nativeEvent.layout.width),
+    [],
+  );
+  const layout = useMemo(
+    () => tableLayout(tableWidth, ROW_FIXED, COLUMN_MIN, COLUMN_GROW),
+    [tableWidth],
+  );
+  const sortedTeams = useMemo(
+    () => (tableQuery.data ? sortTable(tableQuery.data.teams, sort) : []),
+    [tableQuery.data, sort],
+  );
   const spread = useMemo(
     () => (tableQuery.data ? pointsSpread(tableQuery.data.teams) : null),
     [tableQuery.data],
@@ -179,23 +229,41 @@ export default function LeagueScreen(_props: Props) {
     );
   }
 
+  // Twenty rows: a plain ScrollView, so the table can sit in a sideways
+  // scroller of its own on screens too narrow for its minimum widths.
   return (
-    <FlatList
-      data={teams}
-      keyExtractor={(club) => String(club.id)}
-      renderItem={({ item }) => (
-        <ClubRow club={item} zone={tableZone(item.position, teams.length)} />
-      )}
-      ListHeaderComponent={
-        <View style={styles.header}>
-          {header}
-          {spread ? <SpreadStrip spread={spread} /> : null}
-          <ColumnHeader />
-        </View>
-      }
+    <ScrollView
       contentContainerStyle={styles.listContent}
       refreshControl={refreshControl}
-    />
+    >
+      <View style={styles.header}>
+        {header}
+        {spread ? <SpreadStrip spread={spread} /> : null}
+      </View>
+      <View style={styles.tableArea} onLayout={onTableLayout}>
+        <ScrollView
+          horizontal
+          scrollEnabled={layout.scrolls}
+          showsHorizontalScrollIndicator={layout.scrolls}
+        >
+          <View style={{ width: layout.width }}>
+            <ColumnHeader
+              widths={layout.widths}
+              sort={sort}
+              onSort={(key) => setSort((current) => nextTableSort(current, key))}
+            />
+            {sortedTeams.map((club) => (
+              <ClubRow
+                key={club.id}
+                club={club}
+                widths={layout.widths}
+                zone={tableZone(club.position, teams.length)}
+              />
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    </ScrollView>
   );
 }
 
@@ -329,22 +397,90 @@ function LiveShirt({
   );
 }
 
-function ColumnHeader() {
+type SortableColumn = {
+  key: TableSortKey;
+  label: string;
+  /** Read out in "Sort by …". */
+  spoken: string;
+};
+
+const COLUMNS: readonly SortableColumn[] = [
+  { key: 'position', label: '#', spoken: 'position' },
+  { key: 'club', label: 'Club', spoken: 'club' },
+  { key: 'played', label: 'P', spoken: 'played' },
+  { key: 'goalDifference', label: 'GD', spoken: 'goal difference' },
+  { key: 'points', label: 'Pts', spoken: 'points' },
+  { key: 'form', label: 'Last 5', spoken: 'points from the last five' },
+];
+
+/** Tap a column to sort by it, again to flip it, like the Players table. */
+function ColumnHeader({
+  widths,
+  sort,
+  onSort,
+}: {
+  widths: Record<TableColumn, number>;
+  sort: TableSort;
+  onSort: (key: TableSortKey) => void;
+}) {
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.row}>
       <View style={styles.zoneEdge} />
-      <Text style={[styles.headerCell, styles.position]}>#</Text>
-      <Text style={[styles.headerCell, styles.clubHeader]}>Club</Text>
-      <Text style={[styles.headerCell, styles.played]}>P</Text>
-      <Text style={[styles.headerCell, styles.goalDifference]}>GD</Text>
-      <Text style={[styles.headerCell, styles.points]}>Pts</Text>
-      <Text style={[styles.headerCell, styles.resultsHeader]}>Last 5</Text>
+      {COLUMNS.map((column) => {
+        const active = sort.key === column.key;
+        const arrow = active ? (sort.dir === 'asc' ? '↑' : '↓') : '';
+        // Every column but Club is right-aligned, so the arrow goes before
+        // the label to keep the label over its numbers.
+        const leading = column.key !== 'club';
+        const text = !arrow
+          ? column.label
+          : leading
+            ? `${arrow}${column.label}`
+            : `${column.label} ${arrow}`;
+        return (
+          <Pressable
+            key={column.key}
+            onPress={() => onSort(column.key)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={
+              active
+                ? `Sorted by ${column.spoken}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}`
+                : `Sort by ${column.spoken}`
+            }
+            hitSlop={{ top: spacing.md, bottom: spacing.md }}
+            style={({ pressed }) => [
+              { width: widths[column.key] },
+              pressed && effects.pressedSubtle,
+            ]}
+          >
+            <Text
+              style={[
+                styles.headerCell,
+                leading && styles.headerCellNumber,
+                active && styles.headerCellActive,
+              ]}
+              numberOfLines={1}
+            >
+              {text}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
-function ClubRow({ club, zone }: { club: LeagueTableClub; zone: TableZone }) {
+function ClubRow({
+  club,
+  widths,
+  zone,
+}: {
+  club: LeagueTableClub;
+  widths: Record<TableColumn, number>;
+  zone: TableZone;
+}) {
   const styles = useThemedStyles(makeStyles);
   const live = club.live ?? null;
   return (
@@ -367,10 +503,10 @@ function ClubRow({ club, zone }: { club: LeagueTableClub; zone: TableZone }) {
           zone === 'relegation' && styles.zoneRelegation,
         ]}
       />
-      <Text style={[styles.numberCell, styles.position, styles.muted]}>
+      <Text style={[styles.numberCell, { width: widths.position }, styles.muted]}>
         {club.position}
       </Text>
-      <View style={styles.club}>
+      <View style={[styles.club, { width: widths.club }]}>
         <LiveShirt
           teamShort={club.short_name}
           size={CLUB_SHIRT_SIZE.listRow}
@@ -380,14 +516,16 @@ function ClubRow({ club, zone }: { club: LeagueTableClub; zone: TableZone }) {
           {club.short_name}
         </Text>
       </View>
-      <Text style={[styles.numberCell, styles.played, styles.muted]}>{club.played}</Text>
-      <Text style={[styles.numberCell, styles.goalDifference, styles.muted]}>
+      <Text style={[styles.numberCell, { width: widths.played }, styles.muted]}>
+        {club.played}
+      </Text>
+      <Text style={[styles.numberCell, { width: widths.goalDifference }, styles.muted]}>
         {formatGoalDifference(club.goal_difference)}
       </Text>
-      <Text style={[styles.numberCell, styles.points, styles.pointsValue]}>
+      <Text style={[styles.numberCell, { width: widths.points }, styles.pointsValue]}>
         {club.points}
       </Text>
-      <View style={styles.results}>
+      <View style={[styles.results, { width: widths.form }]}>
         {formStrip(club).map((item, index) => (
           <ResultPill key={index} item={item} />
         ))}
@@ -443,7 +581,7 @@ const makeStyles = (colors: Colors) =>
     row: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm,
+      gap: ROW_GAP,
       minHeight: CLUB_SHIRT_SIZE.listRow + spacing.base,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.border,
@@ -452,28 +590,24 @@ const makeStyles = (colors: Colors) =>
     zoneTop: { backgroundColor: colors.good },
     zoneRelegation: { backgroundColor: colors.bad },
     headerCell: { fontSize: fontSize.xs, color: colors.textMuted },
+    headerCellNumber: { textAlign: 'right' },
+    headerCellActive: { color: colors.accentText, fontWeight: '700' },
     numberCell: { ...fontRole.numeric, fontSize: fontSize.sm2, textAlign: 'right' },
     muted: { color: colors.textMuted },
-    position: { width: POSITION_WIDTH, textAlign: 'right' },
-    clubHeader: { width: CLUB_WIDTH },
     club: {
-      width: CLUB_WIDTH,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
     },
     clubName: { fontSize: fontSize.sm2, fontWeight: '500', color: colors.textPrimary },
-    played: { width: PLAYED_WIDTH, textAlign: 'right' },
-    goalDifference: { width: GOAL_DIFFERENCE_WIDTH, textAlign: 'right' },
-    points: { width: POINTS_WIDTH, textAlign: 'right' },
     pointsValue: { fontWeight: '700', color: colors.textPrimary },
-    resultsHeader: { flex: 1, paddingStart: spacing.md },
+    // Pills sit against the right edge, under the right-aligned heading.
     results: {
-      flex: 1,
       flexDirection: 'row',
-      gap: spacing.hairline,
-      paddingStart: spacing.md,
+      justifyContent: 'flex-end',
+      gap: RESULTS_GAP,
     },
+    tableArea: { marginTop: spacing.lg },
     pill: {
       width: RESULT_PILL_SIZE,
       height: RESULT_PILL_SIZE,
