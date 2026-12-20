@@ -151,3 +151,73 @@ export function ladderBand(rowPoints: number, selectedPoints: number): LadderBan
   if (wins > LADDER_WINS_SHOWN) return null;
   return { direction: gap > 0 ? 'up' : 'down', wins };
 }
+
+export type TableSortKey =
+  | 'position'
+  | 'club'
+  | 'played'
+  | 'goalDifference'
+  | 'points'
+  | 'form';
+export type TableSortDir = 'asc' | 'desc';
+export type TableSort = { key: TableSortKey; dir: TableSortDir };
+
+/** Table order, as the league ranks it. */
+export const DEFAULT_TABLE_SORT: TableSort = { key: 'position', dir: 'asc' };
+
+/** The direction a column sorts in on first tap: best first, so position
+ *  and club name ascend and the counts descend. */
+const NATURAL_DIR: Record<TableSortKey, TableSortDir> = {
+  position: 'asc',
+  club: 'asc',
+  played: 'desc',
+  goalDifference: 'desc',
+  points: 'desc',
+  form: 'desc',
+};
+
+const RESULT_POINTS: Record<MatchResult, number> = { W: POINTS_PER_WIN, D: 1, L: 0 };
+
+/** Points from the results the form strip shows: the last five, with a
+ *  match in play at its current result. */
+export function formPoints(club: Pick<LeagueTableClub, 'results' | 'live'>): number {
+  return formStrip(club).reduce((sum, item) => sum + RESULT_POINTS[item.result], 0);
+}
+
+/** Tapping the sorted column flips it; tapping another sorts by it in its
+ *  natural direction. */
+export function nextTableSort(current: TableSort, key: TableSortKey): TableSort {
+  if (current.key === key) return { key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
+  return { key, dir: NATURAL_DIR[key] };
+}
+
+function sortValue(club: LeagueTableClub, key: Exclude<TableSortKey, 'club'>): number {
+  switch (key) {
+    case 'position':
+      return club.position;
+    case 'played':
+      return club.played;
+    case 'goalDifference':
+      return club.goal_difference;
+    case 'points':
+      return club.points;
+    case 'form':
+      return formPoints(club);
+  }
+}
+
+/** The clubs in the chosen order. Ties keep table order, whichever way the
+ *  column runs, so level clubs never swap places on a flip. */
+export function sortTable(
+  clubs: readonly LeagueTableClub[],
+  sort: TableSort,
+): LeagueTableClub[] {
+  const sign = sort.dir === 'asc' ? 1 : -1;
+  return [...clubs].sort((a, b) => {
+    const compared =
+      sort.key === 'club'
+        ? a.short_name.localeCompare(b.short_name)
+        : sortValue(a, sort.key) - sortValue(b, sort.key);
+    return sign * compared || a.position - b.position;
+  });
+}

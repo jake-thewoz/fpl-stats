@@ -12,6 +12,7 @@ import type { LeagueTableClub, LiveMatch } from '../../api/leagueTable';
 import { useGameweekPhase } from '../../gameweek/GameweekStatusProvider';
 import { useQueryState } from '../../hooks/useQueryState';
 import {
+  DEFAULT_TABLE_SORT,
   formStrip,
   formatGoalDifference,
   formatLiveScore,
@@ -19,13 +20,17 @@ import {
   ladderRows,
   liveMatches,
   liveScoreLabel,
+  nextTableSort,
   pointsSpread,
+  sortTable,
   tableRefetchInterval,
   tableZone,
   tallestStack,
   type FormStripItem,
   type LadderRow,
   type Spread,
+  type TableSort,
+  type TableSortKey,
   type TableZone,
 } from '../../league/table';
 import type { LeagueScreenProps } from '../../navigation/types';
@@ -92,6 +97,11 @@ export default function LeagueScreen(_props: Props) {
   );
   const [view, setView] = useState<LeagueView>('table');
   const [selectedPoints, setSelectedPoints] = useState<number | null>(null);
+  const [sort, setSort] = useState<TableSort>(DEFAULT_TABLE_SORT);
+  const sortedTeams = useMemo(
+    () => (tableQuery.data ? sortTable(tableQuery.data.teams, sort) : []),
+    [tableQuery.data, sort],
+  );
   const spread = useMemo(
     () => (tableQuery.data ? pointsSpread(tableQuery.data.teams) : null),
     [tableQuery.data],
@@ -181,7 +191,7 @@ export default function LeagueScreen(_props: Props) {
 
   return (
     <FlatList
-      data={teams}
+      data={sortedTeams}
       keyExtractor={(club) => String(club.id)}
       renderItem={({ item }) => (
         <ClubRow club={item} zone={tableZone(item.position, teams.length)} />
@@ -190,7 +200,10 @@ export default function LeagueScreen(_props: Props) {
         <View style={styles.header}>
           {header}
           {spread ? <SpreadStrip spread={spread} /> : null}
-          <ColumnHeader />
+          <ColumnHeader
+            sort={sort}
+            onSort={(key) => setSort((current) => nextTableSort(current, key))}
+          />
         </View>
       }
       contentContainerStyle={styles.listContent}
@@ -329,17 +342,83 @@ function LiveShirt({
   );
 }
 
-function ColumnHeader() {
+type SortableColumn = {
+  key: TableSortKey;
+  label: string;
+  /** Read out in "Sort by …". */
+  spoken: string;
+};
+
+const COLUMNS: readonly SortableColumn[] = [
+  { key: 'position', label: '#', spoken: 'position' },
+  { key: 'club', label: 'Club', spoken: 'club' },
+  { key: 'played', label: 'P', spoken: 'played' },
+  { key: 'goalDifference', label: 'GD', spoken: 'goal difference' },
+  { key: 'points', label: 'Pts', spoken: 'points' },
+  { key: 'form', label: 'Last 5', spoken: 'points from the last five' },
+];
+
+/** Tap a column to sort by it, again to flip it, like the Players table. */
+function ColumnHeader({
+  sort,
+  onSort,
+}: {
+  sort: TableSort;
+  onSort: (key: TableSortKey) => void;
+}) {
   const styles = useThemedStyles(makeStyles);
+  const cellStyle: Record<TableSortKey, object> = {
+    position: styles.position,
+    club: styles.clubHeader,
+    played: styles.played,
+    goalDifference: styles.goalDifference,
+    points: styles.points,
+    form: styles.resultsHeader,
+  };
   return (
     <View style={styles.row}>
       <View style={styles.zoneEdge} />
-      <Text style={[styles.headerCell, styles.position]}>#</Text>
-      <Text style={[styles.headerCell, styles.clubHeader]}>Club</Text>
-      <Text style={[styles.headerCell, styles.played]}>P</Text>
-      <Text style={[styles.headerCell, styles.goalDifference]}>GD</Text>
-      <Text style={[styles.headerCell, styles.points]}>Pts</Text>
-      <Text style={[styles.headerCell, styles.resultsHeader]}>Last 5</Text>
+      {COLUMNS.map((column) => {
+        const active = sort.key === column.key;
+        const arrow = active ? (sort.dir === 'asc' ? '↑' : '↓') : '';
+        // Number columns are right-aligned, so the arrow goes before the
+        // label to keep the label over its numbers.
+        const leading = column.key !== 'club' && column.key !== 'form';
+        const text = !arrow
+          ? column.label
+          : leading
+            ? `${arrow}${column.label}`
+            : `${column.label} ${arrow}`;
+        return (
+          <Pressable
+            key={column.key}
+            onPress={() => onSort(column.key)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={
+              active
+                ? `Sorted by ${column.spoken}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}`
+                : `Sort by ${column.spoken}`
+            }
+            hitSlop={{ top: spacing.md, bottom: spacing.md }}
+            style={({ pressed }) => [
+              cellStyle[column.key],
+              pressed && effects.pressedSubtle,
+            ]}
+          >
+            <Text
+              style={[
+                styles.headerCell,
+                leading && styles.headerCellNumber,
+                active && styles.headerCellActive,
+              ]}
+              numberOfLines={1}
+            >
+              {text}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -452,6 +531,8 @@ const makeStyles = (colors: Colors) =>
     zoneTop: { backgroundColor: colors.good },
     zoneRelegation: { backgroundColor: colors.bad },
     headerCell: { fontSize: fontSize.xs, color: colors.textMuted },
+    headerCellNumber: { textAlign: 'right' },
+    headerCellActive: { color: colors.accentText, fontWeight: '700' },
     numberCell: { ...fontRole.numeric, fontSize: fontSize.sm2, textAlign: 'right' },
     muted: { color: colors.textMuted },
     position: { width: POSITION_WIDTH, textAlign: 'right' },

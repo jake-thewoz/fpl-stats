@@ -415,6 +415,11 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           'Live while matches are on: a match in play counts at its current score, so the table shows things as they stand and updates every minute. A mint dot marks a club playing now, its last-five strip ends in an outlined pill for the result so far, and the Ladder shows the live score.',
         entries: [
           {
+            term: 'Sorting',
+            meaning:
+              'Tap a column heading on the Table to sort by it, and tap again to flip it. Last 5 sorts by points from the five results shown. The # column keeps each club\'s league position, so tap # to go back to table order.',
+          },
+          {
             term: 'Ladder',
             meaning:
               'One row per point, so empty rows are real gaps between clubs. Tap a row to shade the clubs within one win (strong) and two wins (faint): mint above for where wins could take you, coral below for who could catch you.',
