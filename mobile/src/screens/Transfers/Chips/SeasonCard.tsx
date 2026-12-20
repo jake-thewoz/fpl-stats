@@ -9,17 +9,12 @@ import {
   CALENDAR_GLYPH_SIZE,
   TINT_FLOOR,
   TINT_RANGE,
+  chunk,
   makeStyles,
 } from './styles';
 
 // Planned chips are still only plans: a step back from played ones.
 const PLANNED_GLYPH_OPACITY = 0.85;
-
-function chunk<T>(items: readonly T[], size: number): T[][] {
-  return Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
-    items.slice(index * size, (index + 1) * size),
-  );
-}
 
 /**
  * The whole season as a calendar, one tile a gameweek, per chip set:

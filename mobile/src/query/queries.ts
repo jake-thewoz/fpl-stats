@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { fetchEntry } from '../api/entry';
 import { fetchEntryChips } from '../api/entryChips';
 import { fetchEntryGameweek } from '../api/entryGameweek';
-import { fetchFixturesUpcoming } from '../api/fixturesUpcoming';
+import { SEASON_GAMEWEEK_COUNT, fetchFixturesUpcoming } from '../api/fixturesUpcoming';
 import { fetchLeagueTable } from '../api/leagueTable';
 import { fetchGameweekCurrent } from '../api/gameweekCurrent';
 import { fetchGameweekLive } from '../api/gameweekLive';
@@ -46,6 +46,14 @@ export const fixturesUpcomingQuery = () =>
   queryOptions({
     queryKey: ['fixturesUpcoming'],
     queryFn: ({ signal }) => fetchFixturesUpcoming(signal),
+    staleTime: INGESTED_STALE_MS,
+  });
+
+/** The same fixtures to the end of the season, for doubles and blanks. */
+export const fixturesSeasonQuery = () =>
+  queryOptions({
+    queryKey: ['fixturesUpcoming', 'season'],
+    queryFn: ({ signal }) => fetchFixturesUpcoming(signal, SEASON_GAMEWEEK_COUNT),
     staleTime: INGESTED_STALE_MS,
   });
 

@@ -25,8 +25,14 @@ export type FixturesUpcomingResponse = {
   teams: ClubUpcomingFixtures[];
 };
 
+/** Every gameweek left in the season; the server caps any count at 38. */
+export const SEASON_GAMEWEEK_COUNT = 38;
+
+/** `count` asks for more gameweeks than the default five. */
 export async function fetchFixturesUpcoming(
   signal?: AbortSignal,
+  count?: number,
 ): Promise<FixturesUpcomingResponse> {
-  return requestJson<FixturesUpcomingResponse>('/fixtures/upcoming', { signal });
+  const query = count == null ? '' : `?count=${count}`;
+  return requestJson<FixturesUpcomingResponse>(`/fixtures/upcoming${query}`, { signal });
 }

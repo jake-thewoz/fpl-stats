@@ -18,6 +18,15 @@ export const TINT_RANGE = 0.45;
 export const CROWN_WIDTH = 13;
 export const CROWN_HEIGHT = 10;
 
+/** How strongly a double (mint) or blank (coral) week is tinted. */
+export const FIXTURE_TINT = 0.35;
+
+export function chunk<T>(items: readonly T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
+    items.slice(index * size, (index + 1) * size),
+  );
+}
+
 // Accent borders that mark a chip week and the next deadline.
 const STRONG_BORDER = 1.5;
 // The bet card's corners: between a list row and a large card.
@@ -27,6 +36,9 @@ const GRID_CELL_WIDTH = 52;
 const GRID_CELL_HEIGHT = 36;
 const GRID_HEAD_HEIGHT = 18;
 const CALENDAR_CELL_HEIGHT = 30;
+// Two lines, gameweek over count.
+const FIXTURE_CELL_HEIGHT = 36;
+const FIXTURE_ROW_WEEK_WIDTH = 44;
 // Calendar numbers sit under the type scale's smallest step.
 const CALENDAR_TEXT_SIZE = 10;
 const CALENDAR_FUTURE_TEXT_SIZE = 9;
@@ -255,6 +267,30 @@ export const makeStyles = (colors: Colors) =>
       opacity: FUTURE_TEXT_OPACITY,
     },
     calendarSpacer: { flex: 1 },
+    fixtureCell: {
+      flex: 1,
+      height: FIXTURE_CELL_HEIGHT,
+      borderRadius: radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    fixtureWeek: {
+      fontSize: CALENDAR_FUTURE_TEXT_SIZE,
+      color: colors.textMuted,
+    },
+    fixtureList: { gap: spacing.md },
+    fixtureRow: { flexDirection: 'row', gap: spacing.md },
+    fixtureRowWeek: {
+      ...fontRole.numeric,
+      width: FIXTURE_ROW_WEEK_WIDTH,
+      fontSize: fontSize.sm2,
+      fontWeight: '700',
+      color: colors.textPrimary,
+    },
+    fixtureRowBody: { flex: 1, gap: spacing.hairline },
+    fixtureDouble: { fontSize: fontSize.sm2, fontWeight: '700', color: colors.goodText },
+    fixtureBlank: { fontSize: fontSize.sm2, fontWeight: '700', color: colors.badText },
+    fixtureNames: { fontWeight: '400', color: colors.textPrimary },
     legendDashed: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.warning },
     legendChip: { borderWidth: STRONG_BORDER, borderColor: colors.accent },
   });

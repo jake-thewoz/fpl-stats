@@ -333,6 +333,11 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
               'Every chip you can still play, on the week it should add most, one chip a week as FPL allows. The outlined card is the next deadline. The pill says how many weeks you have to spare before the chips expire.',
           },
           {
+            term: 'Doubles & blanks',
+            meaning:
+              'How many fixtures your 15 play in every gameweek left. Mint weeks have a double (a player plays twice), coral weeks a blank (a player has no game). FPL announces them as cup games push league matches around. Doubles suit a bench boost; a big blank is a free hit week.',
+          },
+          {
             term: 'Wildcard',
             meaning:
               'What a wildcard played now adds over the next 3 gameweeks, beyond the best plan your free transfers allow (hits taken off). Worth it now from +8: in replays of past seasons, wildcarding at that line beat saving it for the last week. Tap the card to see the squad on My Team.',
