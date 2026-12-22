@@ -6,7 +6,7 @@ How FPL Stats is put together, as of October 2026 (after PR #213). For the click
 
 ```
                          ┌───────────────────── EventBridge (5 rules, UTC) ─────────────────────┐
-                         │ every 30 min        Sun 02:00             daily 04:00  04:30 + 16:00 │
+                         │ every 30 min        daily 02:00           daily 04:00  04:30 + 16:00 │
                          ▼                     ▼                     ▼               ▼
  FPL API ───────► ingest_fpl         ingest_player_history   analyze_player_form  analyze_player_xp_v2
  (public)            │    │                   │                     │  ▲               │  ▲
@@ -52,11 +52,11 @@ Stack outputs: `ApiBaseUrl`, `CacheTableName`, `SnapshotsBucketName`, `IngestFpl
 | Lambda | Schedule (UTC) | Memory / timeout | What it does |
 | --- | --- | --- | --- |
 | `ingest_fpl` | every 30 min | 256 MB / 60 s | Fetches `bootstrap-static` and `fixtures` (both or nothing). Writes raw JSON to S3 first, then a slim pydantic-validated subset to `fpl#bootstrap` and `fpl#fixtures`, plus the extra per-player stats to `fpl#player_stats`. |
-| `ingest_player_history` | Sun 02:00 | 256 MB / 5 min | Calls `element-summary/{id}` for every player (~700, 50 ms apart). Replaces each player's history rows and deletes ids no longer in bootstrap, which is how the yearly id renumbering is handled (#158). Also writes each player's return rates to `fpl#player_returns` (#266). |
+| `ingest_player_history` | daily 02:00 | 256 MB / 5 min | Calls `element-summary/{id}` for every player (~700, 50 ms apart). Replaces each player's history rows and deletes ids no longer in bootstrap, which is how the yearly id renumbering is handled (#158). Also writes each player's return rates to `fpl#player_returns` (#266), and each finished match's xG per side, summed from its players, to `fpl#fixture_xg`. |
 | `analyze_player_form` | daily 04:00 | 256 MB / 60 s | Rolling form over the last 5 GWs and difficulty of the next 5 fixtures (FPL's difficulty rating; ClubELO was dropped in #167). Still calls FPL's `event/{gw}/live` directly (#150). |
 | `analyze_player_xp_v2` | daily 04:30 and 16:00 | 512 MB / 60 s | The 16:00 run catches injury flags FPL updates after Friday press conferences, before evening deadlines (#260). Skips if any match kicked off in the last 2 hours (`match_window.py`). Otherwise scans ~21k history rows and writes xP for the next 5 gameweeks whose deadline is still ahead. See [xP model](xp-model.md). |
 
-The analyzers are chained by clock, not by events: they assume the Sunday ingest finished because they run hours later. Step Functions would make that explicit (#40).
+The analyzers are chained by clock, not by events: they assume the 02:00 ingest finished because they run hours later. Step Functions would make that explicit (#40).
 
 Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): departed players, blanking teams and last season's ids disappear instead of lingering as stale rows.
 
@@ -67,8 +67,9 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 | `fpl#bootstrap` | `latest` | `ingest_fpl` | almost everything | ≤ 30 min |
 | `fpl#fixtures` | `latest` | `ingest_fpl` | `gameweek_current`, `fixtures_upcoming`, `league_table`, match-window guard, analyzers, transfers | ≤ 30 min |
 | `fpl#player_stats` | `latest` | `ingest_fpl` | `players_stats` | ≤ 30 min |
-| `fpl#player_returns` | `latest` | `ingest_player_history` | `players_stats` | weekly |
-| `fpl#player_history#{id}` | `gw#{round:03d}#fixture#{fixture}`, `season_summary#{season}` | `ingest_player_history` | xP analyzer, transfers, offline fit scripts | weekly |
+| `fpl#player_returns` | `latest` | `ingest_player_history` | `players_stats` | daily |
+| `fpl#fixture_xg` | `latest` | `ingest_player_history` | `league_table` | daily |
+| `fpl#player_history#{id}` | `gw#{round:03d}#fixture#{fixture}`, `season_summary#{season}` | `ingest_player_history` | xP analyzer, transfers, offline fit scripts | daily |
 | `analytics#player_form` | `{player_id}` | `analyze_player_form` | `analytics_player_form`, transfers | daily |
 | `analytics#player_xp_v2` | `{player_id}` | `analyze_player_xp_v2` | `analytics_players_xp`, transfers | daily |
 | `league#live_fixtures` | `latest` | `league_table` | same | TTL 60 s; fetched only while a match is in its live window or still in play |
@@ -98,7 +99,7 @@ All routes are `GET`. Lambdas marked **cache-aside** call FPL on a miss; the res
 | `/health` | `health` | no table access | nothing in the app; smoke tests |
 | `/gameweek/current` | `gameweek_current` | cache only | every tab (gameweek banner, ● / ✓ markers), Gameweek fixtures screen |
 | `/fixtures/upcoming` | `fixtures_upcoming` | cache only | Players (gameweek grid, fixture strip), My Team (fixture strip), Friends (favourite club shirts), Plan (doubles and blanks to GW38 via `?count=38`) |
-| `/league/table` | `league_table` | cache, plus FPL `/fixtures/?event={gw}` during matches | League (the Premier League table as it stands: finished fixtures count from the final whistle via `finished_provisional`, and matches in play count at their current score, shown in each club's `live` block. While a match is on, fresher fixtures are laid over the ingest's, cached 60 s under `league#live_fixtures`, and the top-level `live` flag tells the app to poll. Each club also carries every settled match score, oldest first, for the Form chart) |
+| `/league/table` | `league_table` | cache, plus FPL `/fixtures/?event={gw}` during matches | League (the Premier League table as it stands: finished fixtures count from the final whistle via `finished_provisional`, and matches in play count at their current score, shown in each club's `live` block. While a match is on, fresher fixtures are laid over the ingest's, cached 60 s under `league#live_fixtures`, and the top-level `live` flag tells the app to poll. Each club also carries every settled match, oldest first, with opponent, score and xG, for the Form chart; a match's xG is null until the overnight history ingest) |
 | `/players` | `players` | cache only | My Team, Players, Transfers, Friend Team |
 | `/players/stats` | `players_stats` | cache only | Players and My Team extra columns |
 | `/entry/{teamId}` | `entry` | cache-aside, 15 s timeout | My Team, Players, Friends |

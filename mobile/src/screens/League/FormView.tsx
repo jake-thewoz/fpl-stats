@@ -1,21 +1,22 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
 import { Text } from '../../components/Text';
 import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
 import type { LeagueTableClub } from '../../api/leagueTable';
 import {
   DEFAULT_FORM_WINDOW,
+  biggestGaps,
   clubForms,
-  comparedWithFewer,
+  expectedGap,
   formAxisMax,
-  formMovers,
-  formatRateChange,
-  goalDifferenceRate,
+  isAwaitingXg,
   leagueAverage,
   longestFormWindow,
-  swingColor,
   type ClubForm,
 } from '../../league/form';
+import { indexUpcomingFixtures } from '../../fixtures/upcoming';
+import { fixturesUpcomingQuery } from '../../query/queries';
 import {
   effects,
   fontRole,
@@ -26,7 +27,9 @@ import {
   useThemedStyles,
   type Colors,
 } from '../../theme';
-import { FormChart, TICK_STEP } from './FormChart';
+import { FormChart, TICK_STEP, XG_DOT_BORDER, XG_DOT_SIZE } from './FormChart';
+import { FormClubCard } from './FormClubCard';
+import { GapArrow } from './GapArrow';
 import { FORM_QUADRANTS, type FormQuadrantKey } from './formQuadrants';
 
 // The axes always reach this many goals per game, so a quiet window
@@ -37,7 +40,8 @@ const SWATCH_SIZE = 10;
 
 type Props = { clubs: readonly LeagueTableClub[] };
 
-/** Attack-vs-defence form over any window of recent games (#274). */
+/** Attack-vs-defence form over any window of recent games (#274), with an
+ *  arrow from each highlighted club's xG to its actual goals. */
 export function FormView({ clubs }: Props) {
   const styles = useThemedStyles(makeStyles);
   const longest = longestFormWindow(clubs);
@@ -48,7 +52,13 @@ export function FormView({ clubs }: Props) {
 
   const forms = useMemo(() => clubForms(clubs, window), [clubs, window]);
   const average = useMemo(() => leagueAverage(forms), [forms]);
-  const movers = useMemo(() => formMovers(forms), [forms]);
+  const gaps = useMemo(() => biggestGaps(forms), [forms]);
+  const awaitingXg = useMemo(() => isAwaitingXg(clubs), [clubs]);
+  const fixturesQuery = useQuery(fixturesUpcomingQuery());
+  const upcoming = useMemo(
+    () => (fixturesQuery.data ? indexUpcomingFixtures(fixturesQuery.data) : undefined),
+    [fixturesQuery.data],
+  );
   const axisMax = formAxisMax(forms, AXIS_MINIMUM, TICK_STEP);
 
   if (longest === 0) {
@@ -56,7 +66,6 @@ export function FormView({ clubs }: Props) {
   }
 
   const selectedForm = forms.find((form) => form.code === selected) ?? null;
-  const moverForms = [...movers.risers, ...movers.fallers];
   const toggle = (code: string) =>
     setSelected((current) => (current === code ? null : code));
   const setWindow = (next: number) =>
@@ -88,9 +97,14 @@ export function FormView({ clubs }: Props) {
         average={average}
         axisMax={axisMax}
         selected={selectedForm?.code ?? null}
-        movers={moverForms.map((form) => form.code)}
+        highlighted={gaps.map((form) => form.code)}
         onSelect={toggle}
       />
+
+      {gaps.length > 0 ? <ArrowKey /> : null}
+      {awaitingXg ? (
+        <Text style={styles.hint}>The latest games join overnight, with their xG.</Text>
+      ) : null}
 
       <View style={styles.legend}>
         {FORM_QUADRANTS.map((quadrant) => (
@@ -116,7 +130,7 @@ export function FormView({ clubs }: Props) {
         contentContainerStyle={styles.picker}
       >
         <Chip
-          label="Movers"
+          label="Biggest gaps"
           active={selectedForm == null}
           onPress={() => setSelected(null)}
         />
@@ -133,14 +147,9 @@ export function FormView({ clubs }: Props) {
 
       <View style={styles.card}>
         {selectedForm ? (
-          <SelectedSummary form={selectedForm} window={window} />
+          <FormClubCard form={selectedForm} upcoming={upcoming} />
         ) : (
-          <MoversSummary
-            risers={movers.risers}
-            fallers={movers.fallers}
-            window={window}
-            onSelect={setSelected}
-          />
+          <GapsSummary forms={gaps} onSelect={setSelected} />
         )}
       </View>
     </View>
@@ -236,97 +245,52 @@ function Chip({
   );
 }
 
-function SelectedSummary({ form, window }: { form: ClubForm; window: number }) {
+/** Reads left to right like an arrow on the chart: xG, then goals. */
+function ArrowKey() {
   const styles = useThemedStyles(makeStyles);
-  const { colors } = useTheme();
-  const fewer = comparedWithFewer(form, window);
   return (
-    <View style={styles.selectedRow}>
-      <ClubShirt teamShort={form.code} size={CLUB_SHIRT_SIZE.listRow} />
-      <View style={styles.selectedText}>
-        <Text style={styles.summaryLine}>
-          <Text style={styles.code}>{form.code}</Text> · {form.now.scored.toFixed(1)}{' '}
-          scored · {form.now.conceded.toFixed(1)} conceded per game
-        </Text>
-        <Text style={[styles.trend, { color: swingColor(form.swing, colors) }]}>
-          {form.before
-            ? `Goal difference per game ${formatRateChange(goalDifferenceRate(form.before))} → ${formatRateChange(goalDifferenceRate(form.now))}${fewer ? '*' : ''}`
-            : 'No earlier games to compare'}
-        </Text>
-        {fewer ? (
-          <Text style={styles.note}>
-            * compared with the {form.beforeCount} games before, not {window}
-          </Text>
-        ) : null}
+    <View style={styles.arrowKey}>
+      <View style={styles.arrowKeyRow}>
+        <View style={styles.xgDot} />
+        <Text style={styles.arrowKeyText}>What xG says</Text>
+        <Text style={styles.arrowKeyChevrons}>›››</Text>
+        <Text style={styles.arrowKeyText}>Shirt: actual goals</Text>
       </View>
+      <Text style={styles.arrowKeyText}>Arrow colour: the corner it points towards</Text>
     </View>
   );
 }
 
-function MoversSummary({
-  risers,
-  fallers,
-  window,
-  onSelect,
-}: {
-  risers: readonly ClubForm[];
-  fallers: readonly ClubForm[];
-  window: number;
-  onSelect: (code: string) => void;
-}) {
-  const styles = useThemedStyles(makeStyles);
-  const shown = [...risers, ...fallers];
-  if (shown.length === 0) {
-    return <Text style={styles.note}>No earlier games to compare this window with.</Text>;
-  }
-  const shortest = Math.min(...shown.map((form) => form.beforeCount));
-  return (
-    <View style={styles.movers}>
-      <MoverRow label="Rising" forms={risers} window={window} onSelect={onSelect} />
-      <MoverRow label="Falling" forms={fallers} window={window} onSelect={onSelect} />
-      {shortest < window ? (
-        <Text style={styles.note}>
-          * compared with the {shortest} {shortest === 1 ? 'game' : 'games'} before, not{' '}
-          {window}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-function MoverRow({
-  label,
+function GapsSummary({
   forms,
-  window,
   onSelect,
 }: {
-  label: string;
   forms: readonly ClubForm[];
-  window: number;
   onSelect: (code: string) => void;
 }) {
   const styles = useThemedStyles(makeStyles);
-  const { colors } = useTheme();
-  if (forms.length === 0) return null;
+  if (forms.length === 0) {
+    return <Text style={styles.note}>xG arrives overnight. Showing goals only.</Text>;
+  }
   return (
-    <View style={styles.moverGroup}>
-      <Text style={styles.moverLabel}>{label}</Text>
-      <View style={styles.moverRow}>
-        {forms.map((form) => (
-          <Pressable
-            key={form.code}
-            onPress={() => onSelect(form.code)}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.mover, pressed && effects.pressedSubtle]}
-          >
-            <ClubShirt teamShort={form.code} size={CLUB_SHIRT_SIZE.strip} />
-            <Text style={styles.chipText}>{form.code}</Text>
-            <Text style={[styles.moverChange, { color: swingColor(form.swing, colors) }]}>
-              {formatRateChange(form.swing ?? 0)}
-              {comparedWithFewer(form, window) ? '*' : ''}
-            </Text>
-          </Pressable>
-        ))}
+    <View style={styles.gaps}>
+      <Text style={styles.gapsLabel}>Biggest gaps between goals and xG</Text>
+      <View style={styles.gapRow}>
+        {forms.map((form) => {
+          const gap = expectedGap(form);
+          return (
+            <Pressable
+              key={form.code}
+              onPress={() => onSelect(form.code)}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.gapChip, pressed && effects.pressedSubtle]}
+            >
+              <ClubShirt teamShort={form.code} size={CLUB_SHIRT_SIZE.strip} />
+              <Text style={styles.chipText}>{form.code}</Text>
+              {gap ? <GapArrow gap={gap} /> : null}
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -396,29 +360,33 @@ const makeStyles = (colors: Colors) =>
       borderRadius: radius.base,
       backgroundColor: colors.surface,
     },
-    selectedRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.base },
-    selectedText: { flex: 1, gap: spacing.hairline },
-    summaryLine: { fontSize: fontSize.sm2, color: colors.textPrimary },
-    code: { ...fontRole.numeric, fontWeight: '700' },
-    trend: { fontSize: fontSize.sm, fontWeight: '600' },
     note: { fontSize: fontSize.xs, color: colors.textMuted },
-    movers: { gap: spacing.sm },
-    moverRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: spacing.sm,
+    arrowKey: { gap: spacing.hairline, paddingHorizontal: spacing.md },
+    arrowKeyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    arrowKeyText: { fontSize: fontSize.sm, color: colors.textMuted },
+    arrowKeyChevrons: {
+      ...fontRole.numeric,
+      fontSize: fontSize.md,
+      fontWeight: '800',
+      color: colors.textMuted,
     },
-    moverGroup: { gap: spacing.xs },
-    moverLabel: { fontSize: fontSize.sm, color: colors.textMuted },
-    mover: {
+    xgDot: {
+      width: XG_DOT_SIZE,
+      height: XG_DOT_SIZE,
+      borderRadius: XG_DOT_SIZE / 2,
+      borderWidth: XG_DOT_BORDER,
+      borderColor: colors.textMuted,
+    },
+    gaps: { gap: spacing.sm },
+    gapsLabel: { fontSize: fontSize.sm, color: colors.textMuted },
+    gapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    gapChip: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingVertical: spacing.sm,
       borderRadius: radius.lg,
       backgroundColor: colors.background,
     },
-    moverChange: { ...fontRole.numeric, fontSize: fontSize.sm, fontWeight: '700' },
   });

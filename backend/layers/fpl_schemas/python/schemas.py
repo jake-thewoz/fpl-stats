@@ -48,6 +48,11 @@ PLAYER_STATS_SCHEMA_VERSION = 1
 # the /players/stats response. Column-wise like ``fpl#player_stats``.
 PLAYER_RETURNS_KEY = {"pk": "fpl#player_returns", "sk": "latest"}
 
+# Each finished fixture's xG, ``{fixture id: [home, away]}``, summed from the
+# players by ingest_player_history and read by league_table. Strings, as FPL
+# ships xG: DynamoDB refuses floats.
+FIXTURE_XG_KEY = {"pk": "fpl#fixture_xg", "sk": "latest"}
+
 # FPL prices and price changes are in 0.1m units; the API serves £m.
 FPL_PRICE_UNITS_PER_MILLION = 10
 

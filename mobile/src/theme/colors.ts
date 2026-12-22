@@ -65,6 +65,9 @@ export type Colors = {
    *  category that is neither good nor bad (the Form chart's "solid"
    *  corner). Never a number's colour. */
   calm: string;
+  /** The Form chart's xG arrows: one hue per corner of the chart, tuned to
+   *  read as a thin line on `surface`, and the grey a small gap fades to. */
+  formArrow: Record<'inForm' | 'endToEnd' | 'struggling' | 'solid' | 'neutral', string>;
   /** Hero card gradient, start → end, always carrying white text. A tuple
    *  so it drops straight into `LinearGradient`'s `colors` prop. */
   heroGradient: readonly [string, string];
@@ -142,6 +145,13 @@ export const lightColors: Colors = {
   warning: AMBER,
   onWarning: ON_AMBER,
   calm: SKY,
+  formArrow: {
+    inForm: '#08875e',
+    endToEnd: '#9a5f00',
+    struggling: '#c92a43',
+    solid: '#2f62c9',
+    neutral: '#8f7d9c',
+  },
   heroGradient: ['#8a35dc', GRAPE_DEEP],
   onHero: WHITE,
   scrim: SCRIM,
@@ -184,6 +194,13 @@ export const darkColors: Colors = {
   warning: AMBER,
   onWarning: ON_AMBER,
   calm: SKY,
+  formArrow: {
+    inForm: MINT,
+    endToEnd: '#ffcd3c',
+    struggling: '#ff5470',
+    solid: '#5a9bff',
+    neutral: '#8a7898',
+  },
   heroGradient: ['#9a46ec', '#6420b0'],
   onHero: WHITE,
   scrim: SCRIM,

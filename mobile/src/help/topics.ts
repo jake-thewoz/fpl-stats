@@ -442,12 +442,12 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: 'Form',
             meaning:
-              "Each club's goals scored per game (across) against goals conceded per game (down, so the top is tight at the back), over the last few games. Change the window with − and +. The dashed lines are the league average, and the corners are coloured like the legend: tap a colour to see what it means.",
+              "Each club's goals scored per game (across) against goals conceded per game (down, so the top is tight at the back), over the last few games. The latest games join overnight, once their xG is in. Change the window with − and +. The dashed lines are the league average, and the corners are coloured like the legend: tap a colour to see what it means.",
           },
           {
-            term: 'Movers and arrows',
+            term: 'xG and arrows',
             meaning:
-              "Form opens on the three biggest risers and fallers: the clubs whose goal difference per game changed most against the same number of games before. Arrows run from where they were to where they are now, mint for better and coral for worse. Tap a club, on the chart or in the row of shirts, to follow it instead. A * means there were fewer earlier games to compare with than the window's length.",
+              "xG (expected goals) rates how good the chances were, whether or not they went in. An arrow runs from where a club's xG puts it to the shirt, its actual goals. Its colour is the corner it points towards, stronger the bigger the gap: green for scoring more and conceding fewer than xG says, red for the reverse, yellow for more goals at both ends, blue for fewer. Green means results better than the chances, which often doesn't last, so it isn't a tip to buy. Form opens on the six biggest gaps. Tap a club, on the chart or in the row of shirts, for its results and next fixtures.",
           },
           {
             term: 'Points spread',

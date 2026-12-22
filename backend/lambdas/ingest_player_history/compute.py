@@ -31,8 +31,10 @@ time: dc field equals CBI+T (DEF) or CBI+T+R (MID/FWD).
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any
+from decimal import Decimal
+from typing import Any, Iterable
 
 from schemas import Fixture, PlayerHistory, PlayerHistoryPast, PlayerHistoryRow
 
@@ -50,6 +52,7 @@ def parse_element_summary(payload: dict[str, Any]) -> PlayerHistory:
 
 
 PLAYER_HISTORY_PK_PREFIX = "fpl#player_history#"
+HISTORY_ROW_SK_PREFIX = "gw#"
 
 
 def player_history_pk(player_id: int) -> str:
@@ -63,7 +66,7 @@ def history_row_sk(row: PlayerHistoryRow) -> str:
     ``round`` but different fixtures. ``round`` is zero-padded to 3
     digits so lexicographic sort matches numeric sort.
     """
-    return f"gw#{row.round:03d}#fixture#{row.fixture}"
+    return f"{HISTORY_ROW_SK_PREFIX}{row.round:03d}#fixture#{row.fixture}"
 
 
 def history_past_sk(row: PlayerHistoryPast) -> str:
@@ -202,4 +205,35 @@ def return_rate_columns(rates_by_player: dict[int, dict[str, int | None]]) -> di
             field: [rates_by_player[player_id][field] for player_id in ids]
             for field in RETURN_RATE_FIELDS
         },
+    }
+
+
+def is_settled(fixture: Fixture) -> bool:
+    """Over, whether or not its bonus points are confirmed yet."""
+    return fixture.finished or bool(fixture.finished_provisional)
+
+
+def fixture_xg(
+    rows: Iterable[PlayerHistoryRow], fixtures_by_id: dict[int, Fixture]
+) -> dict[str, list[str]]:
+    """Each settled fixture's ``[home xG, away xG]``: the sum of its
+    players' xG. ``was_home`` says which side a player was on that day, so
+    a mid-season transfer doesn't move his old matches to his new club.
+
+    FPL lists a match in a player's history before it's played, all zeros,
+    so rows without minutes don't count. A fixture missing xG for either
+    side is left out, so readers can tell "not known yet" from a genuine
+    0.00."""
+    by_side: dict[tuple[int, bool], Decimal] = defaultdict(Decimal)
+    for row in rows:
+        fixture = fixtures_by_id.get(row.fixture)
+        if fixture is None or not is_settled(fixture):
+            continue
+        if row.minutes == 0 or row.expected_goals is None:
+            continue
+        by_side[row.fixture, row.was_home] += Decimal(row.expected_goals)
+    return {
+        str(fixture_id): [str(by_side[fixture_id, True]), str(by_side[fixture_id, False])]
+        for fixture_id in sorted({fixture_id for fixture_id, _ in by_side})
+        if (fixture_id, True) in by_side and (fixture_id, False) in by_side
     }

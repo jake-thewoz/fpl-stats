@@ -8,13 +8,14 @@ A match in play counts too, at its current score, so the table reads as it
 stands right now, the way broadcasters show a live table. It moves played,
 won/drawn/lost, goals and points, and the club row carries a ``live`` block
 naming the opponent and score. It is kept out of ``results`` and
-``scores``, which list settled matches only, so the form strip and the Form
+``matches``, which list settled matches only, so the form strip and the Form
 view don't swing with every goal.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Mapping, Sequence
 
 from match_window import LIVE_WINDOW
 from schemas import Fixture, Team, parse_fpl_datetime
@@ -28,6 +29,14 @@ WIN, DRAW, LOSS = "W", "D", "L"
 # stops counting as in play this long after kickoff, so it can't keep the
 # table polling FPL for ever.
 IN_PLAY_LIMIT = timedelta(hours=4)
+
+
+# The home and away xG of a match the overnight ingest hasn't reached.
+NO_XG = (None, None)
+
+
+def _number(xg: str | None) -> float | None:
+    return None if xg is None else float(xg)
 
 
 def _result(scored: int, conceded: int) -> str:
@@ -58,14 +67,22 @@ class ClubRecord:
     goals_for: int = 0
     goals_against: int = 0
     results: list[str] = field(default_factory=list)
-    scores: list[list[int]] = field(default_factory=list)
+    matches: list[dict] = field(default_factory=list)
     live: LiveMatch | None = None
 
-    def add(self, scored: int, conceded: int) -> None:
+    def add(self, opponent: Team, home: bool, scored: int, conceded: int,
+            xg: str | None, xg_conceded: str | None) -> None:
         self.goals_for += scored
         self.goals_against += conceded
         self.results.append(_result(scored, conceded))
-        self.scores.append([scored, conceded])
+        self.matches.append({
+            "opponent": opponent.short_name,
+            "is_home": home,
+            "scored": scored,
+            "conceded": conceded,
+            "xg": _number(xg),
+            "xg_conceded": _number(xg_conceded),
+        })
 
     def add_live(self, opponent: Team, home: bool, scored: int, conceded: int) -> None:
         self.live = LiveMatch(opponent, home, scored, conceded)
@@ -120,14 +137,17 @@ def in_play(fixture: Fixture, now: datetime) -> bool:
 
 
 def league_table(teams: list[Team], fixtures: list[Fixture],
-                 now: datetime | None = None) -> list[dict]:
+                 now: datetime | None = None,
+                 xg_by_fixture: Mapping[str, Sequence[str]] | None = None) -> list[dict]:
     """One row per club, in table order: points, then goal difference,
     then goals scored, then name. The Premier League's later tie-breaks
     (head-to-head) only matter at the season's end, so they're left out.
 
-    ``results`` lists every settled result oldest first, and ``scores`` the
-    matching ``[scored, conceded]`` pairs, so the app can show the last five
-    and work out form over any window without another endpoint. Matches in
+    ``results`` lists every settled result oldest first, and ``matches`` the
+    matching opponents, scores and xG, so the app can show the last five and
+    work out form over any window without another endpoint. xG comes from
+    ``xg_by_fixture`` (``{fixture id: [home, away]}``) and is None for a match
+    it doesn't hold yet: the history ingest runs overnight. Matches in
     play (only when ``now`` is given) count toward the standings and show
     in ``live``; ``live`` is None for a club not playing.
     """
@@ -140,8 +160,11 @@ def league_table(teams: list[Team], fixtures: list[Fixture],
         home, away = records.get(fixture.team_h), records.get(fixture.team_a)
         if home is None or away is None:
             continue
-        home.add(fixture.team_h_score, fixture.team_a_score)
-        away.add(fixture.team_a_score, fixture.team_h_score)
+        home_xg, away_xg = (xg_by_fixture or {}).get(str(fixture.id), NO_XG)
+        home.add(away.team, True, fixture.team_h_score, fixture.team_a_score,
+                 home_xg, away_xg)
+        away.add(home.team, False, fixture.team_a_score, fixture.team_h_score,
+                 away_xg, home_xg)
 
     if now is not None:
         for fixture in fixtures:
@@ -174,7 +197,7 @@ def league_table(teams: list[Team], fixtures: list[Fixture],
             "goal_difference": record.goal_difference,
             "points": record.points,
             "results": record.results,
-            "scores": record.scores,
+            "matches": record.matches,
             "live": record.live.as_dict() if record.live else None,
         }
         for position, record in enumerate(ordered, start=1)

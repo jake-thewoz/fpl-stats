@@ -74,7 +74,9 @@ export function clubFixturesInGameweek(
 }
 
 /** FPL's own convention: capitals for a home game, lower case away. */
-export function opponentLabel(fixture: ClubFixture): string {
+export function opponentLabel(
+  fixture: Pick<ClubFixture, 'opponent' | 'is_home'>,
+): string {
   const opponent = fixture.opponent ?? '?';
   return fixture.is_home ? opponent.toUpperCase() : opponent.toLowerCase();
 }

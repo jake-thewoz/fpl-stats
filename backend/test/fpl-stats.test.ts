@@ -119,6 +119,7 @@ describe('Ingestion alarms', () => {
   // for the noise pattern this guards against.
   const DEBOUNCED_ALARMS = [
     'IngestFplErrorsAlarm',
+    'IngestPlayerHistoryErrorsAlarm',
     'AnalyzePlayerFormErrorsAlarm',
     'AnalyzePlayerXpV2ErrorsAlarm',
     'FplUpstreamFailuresAlarm',
