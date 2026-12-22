@@ -17,6 +17,7 @@ from compute import (
     RETURNS_EASY_FIELD,
     RETURNS_FIELD,
     RETURNS_HARD_FIELD,
+    fixture_xg,
     history_past_sk,
     history_past_to_ddb_item,
     history_row_sk,
@@ -287,3 +288,38 @@ def test_return_rate_columns_align_with_ids() -> None:
     assert columns["stats"][RETURNS_FIELD] == [4, 0]
     assert columns["stats"][RETURN_STARTS_FIELD] == [4, 1]
     assert columns["stats"][RETURN_STARTS_HARD_FIELD] == [0, 0]
+
+
+def _xg_row(fixture: int, was_home: bool, xg: str | None) -> PlayerHistoryRow:
+    return _make_history_row(round_=1, fixture=fixture).model_copy(
+        update={"was_home": was_home, "expected_goals": xg}
+    )
+
+
+def _settled(fixture_id: int, **changes: object) -> Fixture:
+    return _fixture(fixture_id, 3, 3).model_copy(update={"finished": True, **changes})
+
+
+def test_fixture_xg_sums_each_side_exactly() -> None:
+    rows = [_xg_row(1, True, "0.10"), _xg_row(1, True, "0.20"), _xg_row(1, False, "0.05")]
+    assert fixture_xg(rows, {1: _settled(1)}) == {"1": ["0.30", "0.05"]}
+
+
+def test_fixture_xg_counts_a_match_awaiting_bonus_but_not_one_in_play() -> None:
+    rows = [_xg_row(fixture, side, "0.50") for fixture in (1, 2) for side in (True, False)]
+    fixtures = {
+        1: _settled(1, finished=False, finished_provisional=True),
+        2: _settled(2, finished=False),
+    }
+    assert list(fixture_xg(rows, fixtures)) == ["1"]
+
+
+def test_fixture_xg_leaves_out_a_match_missing_a_side() -> None:
+    rows = [_xg_row(1, True, "0.50"), _xg_row(1, False, None), _xg_row(2, True, "0.50")]
+    assert fixture_xg(rows, {1: _settled(1), 2: _settled(2)}) == {}
+
+
+def test_fixture_xg_ignores_the_zeros_fpl_lists_before_a_match() -> None:
+    rows = [_xg_row(1, side, "0.00").model_copy(update={"minutes": 0})
+            for side in (True, False)]
+    assert fixture_xg(rows, {1: _settled(1)}) == {}

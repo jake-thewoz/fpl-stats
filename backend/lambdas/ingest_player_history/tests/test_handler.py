@@ -19,7 +19,7 @@ os.environ.setdefault("CACHE_TABLE_NAME", "test-cache-table")
 import handler  # noqa: E402
 from handler import FPL_BASE_URL, lambda_handler  # noqa: E402
 from compute import RETURN_RATE_FIELDS  # noqa: E402
-from schemas import PLAYER_RETURNS_KEY, SCHEMA_VERSION  # noqa: E402
+from schemas import FIXTURE_XG_KEY, PLAYER_RETURNS_KEY, SCHEMA_VERSION  # noqa: E402
 
 FIXTURE_PATH = (
     Path(__file__).parent / "fixtures" / "element_summary_sample.json"
@@ -88,7 +88,7 @@ def _history_items(writer) -> list[dict]:
     return [
         call.kwargs["Item"]
         for call in writer.put_item.call_args_list
-        if call.kwargs["Item"]["pk"] != PLAYER_RETURNS_KEY["pk"]
+        if call.kwargs["Item"]["pk"] not in (PLAYER_RETURNS_KEY["pk"], FIXTURE_XG_KEY["pk"])
     ]
 
 
@@ -113,6 +113,7 @@ def mock_table():
     pruning tests override it via ``_stored_rows``."""
     table = MagicMock()
     table.scan.return_value = {"Items": []}
+    table.query.return_value = {"Items": []}
 
     writer = MagicMock()
     table.batch_writer.return_value.__enter__.return_value = writer
@@ -167,10 +168,10 @@ def test_happy_path_writes_history_and_season_rows(
     assert result["counts"]["players_succeeded"] == 2
     assert result["counts"]["errors"] == 0
     # Fixture has 7 history rows + 2 history_past rows per player → 18
-    # history puts, plus the one return-rates item.
+    # history puts, plus the return-rates and fixture-xG items.
     assert result["counts"]["history_rows"] == 14
     assert result["counts"]["season_summary_rows"] == 4
-    assert writer.put_item.call_count == 19
+    assert writer.put_item.call_count == 20
 
     items = _history_items(writer)
     pks = {item["pk"] for item in items}
@@ -437,3 +438,64 @@ def test_missing_fixtures_still_ingests_history(
     stats = _returns_item(writer)["data"]["stats"]
     assert stats["return_rate_easy"] == [None, None]
     assert stats["return_rate_hard"] == [None, None]
+
+
+# ---------------------------------------------------------------------------
+# xG per fixture
+# ---------------------------------------------------------------------------
+
+# A row of element_summary_sample.json, and an opponent's row in the same match.
+SAMPLE_FIXTURE_ID = 9
+
+
+def _xg_items(writer) -> list[dict]:
+    return [
+        call.kwargs["Item"]
+        for call in writer.put_item.call_args_list
+        if call.kwargs["Item"]["pk"] == FIXTURE_XG_KEY["pk"]
+    ]
+
+
+def _with_sides_swapped(payload: dict) -> dict:
+    """The same history as seen from the other club."""
+    return {**payload, "history": [
+        {**row, "was_home": not row["was_home"], "expected_goals": "0.25"}
+        for row in payload["history"]
+    ]}
+
+
+@responses.activate
+def test_fixture_xg_uses_stored_rows_for_a_failed_player(
+    mock_table, fast_sleep, no_retry_session, sample_payload
+):
+    """Player 2 is the only one from the other side. His fetch fails, so
+    the match's xG has to come from the rows an earlier run stored."""
+    table, writer = mock_table
+    _wire_cache(table, list(range(1, 13)))
+    table.query.return_value = {
+        "Items": [{"data": row} for row in _with_sides_swapped(sample_payload)["history"]]
+    }
+    for pid in range(1, 13):
+        if pid == 2:
+            responses.get(f"{FPL_BASE_URL}/element-summary/{pid}/", status=500)
+        else:
+            responses.get(f"{FPL_BASE_URL}/element-summary/{pid}/", json=sample_payload)
+
+    result = lambda_handler({}, None)
+
+    [item] = _xg_items(writer)
+    assert item["fetched_at"] == result["fetched_at"]
+    assert "0.25" in item["data"][str(SAMPLE_FIXTURE_ID)]
+
+
+@responses.activate
+def test_missing_fixtures_leave_the_last_xg_in_place(
+    mock_table, fast_sleep, sample_payload
+):
+    table, writer = mock_table
+    _wire_cache(table, [1], fixtures=[])
+    responses.get(f"{FPL_BASE_URL}/element-summary/1/", json=sample_payload)
+
+    lambda_handler({}, None)
+
+    assert _xg_items(writer) == []

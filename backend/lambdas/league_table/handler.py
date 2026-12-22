@@ -3,7 +3,8 @@
 The Premier League table worked out from the cached fixtures: played,
 won, drawn, lost, goals, points and each club's results in order. Between
 matches ``fpl#fixtures``, refreshed by the 30-minute ingest, holds every
-finished score and is all this route reads.
+finished score. ``fpl#fixture_xg``, refreshed overnight, adds each match's
+xG; without it the table is served all the same, with xG left null.
 
 Live
 ----
@@ -41,7 +42,7 @@ from compute import (
     overlay_fixtures,
 )
 from fpl_session import make_fpl_session
-from schemas import SCHEMA_VERSION, Bootstrap, Fixture
+from schemas import FIXTURE_XG_KEY, SCHEMA_VERSION, Bootstrap, Fixture
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -143,6 +144,15 @@ def _live_fixtures(
     return overlay_fixtures(fixtures, fresh)
 
 
+def _xg_by_fixture(table: Any) -> dict[str, list[str]]:
+    item = table.get_item(Key=FIXTURE_XG_KEY).get("Item")
+    if not item or item.get("schema_version") != SCHEMA_VERSION:
+        log.warning("%s missing or from another schema version: serving without xG",
+                    FIXTURE_XG_KEY["pk"])
+        return {}
+    return item["data"]
+
+
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     table = boto3.resource("dynamodb").Table(os.environ["CACHE_TABLE_NAME"])
 
@@ -168,7 +178,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     fixtures = [Fixture.model_validate(f) for f in fixtures_item["data"]]
     now = _now()
     fixtures = _live_fixtures(table, fixtures, fixtures_item, now)
-    teams = league_table(bootstrap.teams, fixtures, now)
+    teams = league_table(bootstrap.teams, fixtures, now, _xg_by_fixture(table))
 
     return _response(200, {
         "schema_version": SCHEMA_VERSION,

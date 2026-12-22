@@ -173,7 +173,7 @@ export class FplStatsStack extends cdk.Stack {
       {
         name: 'ingest_player_history',
         description:
-          'Scheduled weekly ingestion — pulls per-player history (xG, xA, xGI, xGC, defcon counts) from /element-summary/{id}/ for ~700 players. Inputs to the v2 xP model.',
+          'Scheduled daily ingestion — pulls per-player history (xG, xA, xGI, xGC, defcon counts) from /element-summary/{id}/ for ~700 players. Inputs to the v2 xP model.',
         environment: {
           CACHE_TABLE_NAME: cacheTable.tableName,
         },
@@ -412,13 +412,15 @@ export class FplStatsStack extends cdk.Stack {
       targets: [new LambdaTarget(ingestFn)],
     });
 
-    // Player history is large and stable — once a week is enough. Sunday
-    // 02:00 UTC sits after the weekend matchday + post-match BPS settling
-    // and before the daily form analyzer (04:00).
+    // Daily, so the League tab's xG and the xP model see a match the
+    // morning after it's played: weekly runs left Sunday and Monday games
+    // out for most of a week. 02:00 UTC sits after the evening's matches and
+    // their BPS settling, and before the analyzers (04:00 on). About 13k
+    // writes a run midway through the season, 28k by its end: well under $1 a month.
     new Rule(this, 'IngestPlayerHistorySchedule', {
       description:
-        'Trigger per-player history ingestion weekly Sunday 02:00 UTC.',
-      schedule: Schedule.cron({ minute: '0', hour: '2', weekDay: 'SUN' }),
+        'Trigger per-player history ingestion daily at 02:00 UTC.',
+      schedule: Schedule.cron({ minute: '0', hour: '2' }),
       targets: [new LambdaTarget(ingestPlayerHistoryFn)],
     });
 
@@ -452,9 +454,8 @@ export class FplStatsStack extends cdk.Stack {
     // Two evaluation periods on the recurring-trigger alarms below: a
     // single failed invocation (e.g. transient FPL 403) shouldn't page —
     // we want to see the next scheduled run also fail before alerting.
-    // Skipped on IngestPlayerHistory (weekly cadence — 2 periods = 14d
-    // detection delay) and AnalyzeTransferSuggestions (already
-    // threshold 5 over a 30min API window).
+    // Skipped on AnalyzeTransferSuggestions (already threshold 5 over a
+    // 30min API window).
     const ingestErrorsAlarm = ingestFn
       .metricErrors({
         period: cdk.Duration.minutes(30),
@@ -473,15 +474,16 @@ export class FplStatsStack extends cdk.Stack {
 
     const ingestPlayerHistoryErrorsAlarm = ingestPlayerHistoryFn
       .metricErrors({
-        // 7-day window so the once-a-week trigger has a full cycle to be counted.
-        period: cdk.Duration.days(7),
+        // 24h window so the once-a-day trigger has a full cycle to be counted.
+        period: cdk.Duration.hours(24),
         statistic: 'Sum',
       })
       .createAlarm(this, 'IngestPlayerHistoryErrorsAlarm', {
         alarmDescription:
-          'Player-history ingestion Lambda returned an error — fpl#player_history rows may be stale and the v2 xP model is missing fresh per-player underlying stats.',
+          'Player-history ingestion errored on two consecutive daily runs — fpl#player_history and fpl#fixture_xg may be stale, so the v2 xP model and the League tab are missing fresh underlying stats.',
         threshold: 1,
-        evaluationPeriods: 1,
+        evaluationPeriods: 2,
+        datapointsToAlarm: 2,
         comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         treatMissingData: TreatMissingData.NOT_BREACHING,
       });

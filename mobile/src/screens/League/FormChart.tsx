@@ -12,7 +12,14 @@ import Svg, { Line, Rect } from 'react-native-svg';
 import { Text } from '../../components/Text';
 import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
-import { swingColor, type ClubForm, type GoalRates } from '../../league/form';
+import {
+  describeGap,
+  expectedGap,
+  formatRate,
+  gapColor,
+  type ClubForm,
+  type GoalRates,
+} from '../../league/form';
 import {
   fontRole,
   fontSize,
@@ -33,14 +40,16 @@ export const TICK_STEP = 0.5;
 const QUADRANT_TINT = 0.14;
 const AVERAGE_LINE_DASH = '4 4';
 const AVERAGE_LINE_WIDTH = 1;
-// A ring, in the page's colour, lifts a selected club or a mover off the
-// shirts around it.
+// A ring, in the page's colour, lifts the clubs with an arrow off the
+// shirts around them.
 const RING_SIZE = 26;
 const RING_WIDTH = 2;
 const PIN_HIT_SLOP = spacing.xs;
-// Trajectories shorter than this would show a single chevron, which reads
-// as noise rather than direction.
-const MIN_TRAIL_LENGTH = 12;
+// A shorter arrow would be hidden under the shirt it leads to.
+const MIN_TRAIL_LENGTH = 16;
+// The open dot marking a club's xG, where its arrow starts.
+export const XG_DOT_SIZE = 10;
+export const XG_DOT_BORDER = 2;
 const TRAIL_HEIGHT = 16;
 const CHEVRON = '›';
 const CHEVRON_SPACING = 10;
@@ -62,20 +71,20 @@ type Props = {
   average: GoalRates;
   axisMax: number;
   selected: string | null;
-  /** Clubs ringed and given trajectories when nothing is selected. */
-  movers: readonly string[];
+  /** Clubs ringed and given arrows when nothing is selected. */
+  highlighted: readonly string[];
   onSelect: (code: string) => void;
 };
 
 /** Attack (goals scored per game, across) against defence (goals conceded
  *  per game, down, so the top is tight). The selected club, or else the
- *  movers, show a trajectory from the window before. */
+ *  highlighted ones, get an arrow from their xG to their goals. */
 export function FormChart({
   forms,
   average,
   axisMax,
   selected,
-  movers,
+  highlighted,
   onSelect,
 }: Props) {
   const styles = useThemedStyles(makeStyles);
@@ -93,7 +102,7 @@ export function FormChart({
       (Math.min(rates.conceded, axisMax) / axisMax) * (height - 2 * PLOT_INSET),
   });
   const averagePoint = place(average);
-  const ringed = new Set(selected ? [selected] : movers);
+  const ringed = new Set(selected ? [selected] : highlighted);
   const ticks = useMemo(() => {
     const values: number[] = [];
     for (let value = TICK_STEP; value < axisMax; value += TICK_STEP) values.push(value);
@@ -114,8 +123,9 @@ export function FormChart({
   });
 
   const pin = (form: ClubForm) => {
-    const point = place(form.now);
+    const point = place(form.actual);
     const isRinged = ringed.has(form.code);
+    const gap = expectedGap(form);
     const size = isRinged ? RING_SIZE : CLUB_SHIRT_SIZE.chart;
     return (
       <Pressable
@@ -124,7 +134,7 @@ export function FormChart({
         hitSlop={PIN_HIT_SLOP}
         accessibilityRole="button"
         accessibilityState={{ selected: form.code === selected }}
-        accessibilityLabel={`${form.code}: ${form.now.scored.toFixed(1)} scored, ${form.now.conceded.toFixed(1)} conceded per game`}
+        accessibilityLabel={`${form.code}: ${formatRate(form.actual.scored)} scored, ${formatRate(form.actual.conceded)} conceded per game${gap ? `. ${describeGap(gap)}` : ''}`}
         style={[
           styles.pin,
           {
@@ -209,16 +219,20 @@ export function FormChart({
           <Text style={[styles.caption, styles.xCaption]}>scored per game →</Text>
           {forms.filter((form) => !ringed.has(form.code)).map(pin)}
           {forms
-            .filter((form) => ringed.has(form.code) && form.before)
-            .map((form) => (
-              <Trail
-                key={`trail${form.code}`}
-                from={place(form.before as GoalRates)}
-                to={place(form.now)}
-                color={swingColor(form.swing, colors)}
-                march={march}
-              />
-            ))}
+            .filter((form) => ringed.has(form.code))
+            .map((form) => {
+              const gap = expectedGap(form);
+              if (form.expected == null || gap == null) return null;
+              return (
+                <GapTrail
+                  key={`gap${form.code}`}
+                  from={place(form.expected)}
+                  to={place(form.actual)}
+                  color={gapColor(gap, colors)}
+                  march={march}
+                />
+              );
+            })}
           {forms.filter((form) => ringed.has(form.code)).map(pin)}
         </>
       ) : null}
@@ -245,6 +259,33 @@ function useMarch(): Animated.Value | null {
     return () => loop.stop();
   }, [progress, reduceMotion]);
   return reduceMotion ? null : progress;
+}
+
+/** The xG dot at `from` and the arrow leading from it to `to`. */
+function GapTrail(props: {
+  from: Point;
+  to: Point;
+  color: string;
+  march: Animated.Value | null;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const { from, color } = props;
+  return (
+    <>
+      <Trail {...props} />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.xgDot,
+          {
+            left: from.x - XG_DOT_SIZE / 2,
+            top: from.y - XG_DOT_SIZE / 2,
+            borderColor: color,
+          },
+        ]}
+      />
+    </>
+  );
 }
 
 /** A line of chevrons from `from` to `to`, drifting toward `to`. */
@@ -321,6 +362,14 @@ const makeStyles = (colors: Colors) =>
     caption: { position: 'absolute', fontSize: fontSize.xs, color: colors.textMuted },
     yCaption: { left: Y_CAPTION_INSET, top: spacing.sm },
     xCaption: { right: spacing.md, bottom: X_CAPTION_INSET },
+    xgDot: {
+      position: 'absolute',
+      width: XG_DOT_SIZE,
+      height: XG_DOT_SIZE,
+      borderRadius: XG_DOT_SIZE / 2,
+      borderWidth: XG_DOT_BORDER,
+      backgroundColor: colors.background,
+    },
     trail: { position: 'absolute', height: TRAIL_HEIGHT, overflow: 'hidden' },
     chevrons: {
       position: 'absolute',

@@ -49,6 +49,32 @@ def _by_code(rows: list[dict]) -> dict[str, dict]:
     return {row["short_name"]: row for row in rows}
 
 
+def _scores(row: dict) -> list[tuple[int, int]]:
+    return [(match["scored"], match["conceded"]) for match in row["matches"]]
+
+
+def test_matches_carry_opponent_venue_and_xg_from_each_side() -> None:
+    rows = _by_code(league_table(
+        TEAMS, [_fixture(7, ARSENAL, VILLA, 2, 0)], xg_by_fixture={"7": ["1.84", "0.60"]},
+    ))
+    assert rows["ARS"]["matches"] == [{
+        "opponent": "AVL", "is_home": True, "scored": 2, "conceded": 0,
+        "xg": 1.84, "xg_conceded": 0.6,
+    }]
+    assert rows["AVL"]["matches"] == [{
+        "opponent": "ARS", "is_home": False, "scored": 0, "conceded": 2,
+        "xg": 0.6, "xg_conceded": 1.84,
+    }]
+
+
+def test_a_match_without_xg_yet_has_null_xg() -> None:
+    rows = _by_code(league_table(
+        TEAMS, [_fixture(8, ARSENAL, VILLA, 1, 1)], xg_by_fixture={"7": ["1.84", "0.60"]},
+    ))
+    match = rows["ARS"]["matches"][0]
+    assert (match["xg"], match["xg_conceded"]) == (None, None)
+
+
 def test_win_draw_loss_points_and_goals() -> None:
     rows = _by_code(league_table(TEAMS, [
         _fixture(1, ARSENAL, VILLA, 2, 0),
@@ -94,9 +120,9 @@ def test_scores_line_up_with_results_from_each_side() -> None:
         _fixture(2, VILLA, ARSENAL, 1, 3, kickoff="2026-08-23T14:00:00Z"),
         _fixture(1, ARSENAL, BRENTFORD, 0, 1, kickoff="2026-08-16T14:00:00Z"),
     ]))
-    assert rows["ARS"]["scores"] == [[0, 1], [3, 1]]
-    assert rows["AVL"]["scores"] == [[1, 3]]
-    assert rows["BRE"]["scores"] == [[1, 0]]
+    assert _scores(rows["ARS"]) == [(0, 1), (3, 1)]
+    assert _scores(rows["AVL"]) == [(1, 3)]
+    assert _scores(rows["BRE"]) == [(1, 0)]
 
 
 def test_match_counts_from_the_final_whistle() -> None:
@@ -164,7 +190,7 @@ def test_match_in_play_stays_out_of_results_and_scores() -> None:
         _in_play(2, ARSENAL, VILLA, 0, 0),
     ], DURING))
     assert rows["ARS"]["results"] == [WIN]
-    assert rows["ARS"]["scores"] == [[1, 0]]
+    assert _scores(rows["ARS"]) == [(1, 0)]
     assert rows["ARS"]["played"] == 2
 
 

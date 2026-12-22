@@ -41,7 +41,7 @@ The live web app is at **https://main.d29izwx9gn2m58.amplifyapp.com**. It instal
  Expo app (web / iOS / Android) ──► API Gateway (HTTP API) ──► read Lambdas
 ```
 
-- **Ingest:** every 30 minutes a Lambda pulls FPL's `bootstrap-static` and `fixtures` into one DynamoDB table and archives the raw JSON in S3. A weekly job pulls per-player match history.
+- **Ingest:** every 30 minutes a Lambda pulls FPL's `bootstrap-static` and `fixtures` into one DynamoDB table and archives the raw JSON in S3. A daily job pulls per-player match history.
 - **Analyze:** nightly Lambdas compute rolling form and a nine-component xP model for the next five gameweeks.
 - **Serve:** ten read-only `GET` routes on an API Gateway HTTP API. Per-team data (your squad, picks, live points, leagues) is fetched from FPL on demand and cached for 30 minutes. The app never calls FPL directly.
 - **Client:** one React Native codebase (Expo + TypeScript), exported for web and hosted on Amplify.

@@ -236,7 +236,7 @@ freshly.
 
 | File | Role |
 |---|---|
-| `lambdas/ingest_player_history/handler.py` | Weekly Sun 02:00 UTC. Pulls `/element-summary/{id}/` for ~700 players, writes `pk=fpl#player_history#{id}` rows. |
+| `lambdas/ingest_player_history/handler.py` | Daily 02:00 UTC. Pulls `/element-summary/{id}/` for ~700 players, writes `pk=fpl#player_history#{id}` rows. |
 | `layers/fpl_schemas/python/xp_v2_features.py` | `compute_rates_at_gw` — turns history rows into smoothed per-90 rates with strict point-in-time (no leakage). `compute_team_xgc_at_gw` — team-side xGC: per fixture, the largest xGC on any row with minutes > 0 (see below). |
 | `layers/fpl_schemas/python/xp_v2_priors.json` | Position-level prior rates (e.g. mid xG/90 = 0.15) used for Bayesian shrinkage. |
 

@@ -23,11 +23,14 @@ any id that has left the bootstrap. FPL reassigns player and fixture ids
 every season, so without this last season's matches stay attached to
 whichever player inherits the id (see ``ddb_prune``).
 
+- One row at ``FIXTURE_XG_KEY``: each finished fixture's xG per side,
+  summed from the rows above, for the League tab's Form chart.
+
 Schedule
 --------
-Runs weekly. FPL's per-player stats stabilize after the matchday is fully
-finished (bonus is awarded post-match), so a Sunday-night refresh picks
-up the latest GW cleanly.
+Runs daily at 02:00 UTC, after the evening's matches have finished and
+their stats have settled, and before the analyzers that read these rows.
+A weekly run left Sunday and Monday matches out for most of a week.
 
 Resilience
 ----------
@@ -50,7 +53,9 @@ import boto3
 import requests
 
 from compute import (
+    HISTORY_ROW_SK_PREFIX,
     PLAYER_HISTORY_PK_PREFIX,
+    fixture_xg,
     history_past_to_ddb_item,
     history_row_to_ddb_item,
     parse_element_summary,
@@ -60,7 +65,14 @@ from compute import (
 )
 from ddb_prune import prune_partition, sort_keys_by_partition
 from fpl_session import make_fpl_session
-from schemas import PLAYER_RETURNS_KEY, SCHEMA_VERSION, Bootstrap, Fixture
+from schemas import (
+    FIXTURE_XG_KEY,
+    PLAYER_RETURNS_KEY,
+    SCHEMA_VERSION,
+    Bootstrap,
+    Fixture,
+    PlayerHistoryRow,
+)
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -96,14 +108,35 @@ def _read_player_ids(table: Any) -> list[int]:
 
 
 def _read_fixtures_by_id(table: Any) -> dict[int, Fixture]:
-    """Fixtures only feed the easy/hard return-rate split, so a missing
-    item blanks that split rather than failing the history ingest."""
+    """Fixtures only feed the easy/hard return-rate split and the xG per
+    fixture, so a missing item blanks the split and leaves the last xG in
+    place rather than failing the history ingest."""
     item = table.get_item(Key={"pk": "fpl#fixtures", "sk": "latest"}).get("Item")
     if not item:
         log.warning("fpl#fixtures / latest missing: easy/hard return rates left blank")
         return {}
     fixtures = [Fixture.model_validate(f) for f in item["data"]]
     return {fixture.id: fixture for fixture in fixtures}
+
+
+def _stored_history(table: Any, player_id: int) -> list[PlayerHistoryRow]:
+    """The match rows an earlier run stored for a player."""
+    rows: list[PlayerHistoryRow] = []
+    request: dict[str, Any] = {
+        "KeyConditionExpression": "pk = :pk AND begins_with(sk, :gameweek)",
+        "ExpressionAttributeValues": {
+            ":pk": player_history_pk(player_id),
+            ":gameweek": HISTORY_ROW_SK_PREFIX,
+        },
+    }
+    while True:
+        page = table.query(**request)
+        rows.extend(PlayerHistoryRow.model_validate(item["data"])
+                    for item in page.get("Items", []))
+        last_key = page.get("LastEvaluatedKey")
+        if not last_key:
+            return rows
+        request["ExclusiveStartKey"] = last_key
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -129,6 +162,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "errors": 0,
     }
     failed_ids: list[int] = []
+    history_rows: list[PlayerHistoryRow] = []
 
     with table.batch_writer() as batch:
         for player_id in player_ids:
@@ -165,6 +199,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 return_rates_by_player[player_id] = player_return_rates(
                     parsed.history, fixtures_by_id
                 )
+                history_rows.extend(parsed.history)
                 counts["players_succeeded"] += 1
             except Exception:
                 # Log the offender + continue. Failed_ids is reported in
@@ -180,6 +215,18 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "fetched_at": fetched_at,
             "data": return_rate_columns(return_rates_by_player),
         })
+
+        if fixtures_by_id:
+            # A player whose fetch failed still counts through the rows he
+            # has stored, so his club's past xG doesn't dip for a day.
+            for player_id in failed_ids:
+                history_rows.extend(_stored_history(table, player_id))
+            batch.put_item(Item={
+                **FIXTURE_XG_KEY,
+                "schema_version": SCHEMA_VERSION,
+                "fetched_at": fetched_at,
+                "data": fixture_xg(history_rows, fixtures_by_id),
+            })
 
         # An empty bootstrap would make every stored player look departed.
         if player_ids:

@@ -13,7 +13,7 @@ os.environ.setdefault("CACHE_TABLE_NAME", "test-cache-table")
 
 import handler  # noqa: E402
 from handler import BOOTSTRAP_KEY, FIXTURES_KEY, LIVE_FIXTURES_KEY, lambda_handler  # noqa: E402
-from schemas import SCHEMA_VERSION  # noqa: E402
+from schemas import FIXTURE_XG_KEY, SCHEMA_VERSION  # noqa: E402
 
 TEAMS = [
     {"id": Decimal(1), "name": "Arsenal", "short_name": "ARS", "code": Decimal(3)},
@@ -64,11 +64,12 @@ def fpl():
 
 
 def _wire(table: MagicMock, bootstrap: dict | None, fixtures: dict | None,
-          live: dict | None = None) -> None:
+          live: dict | None = None, xg: dict | None = None) -> None:
     items = {
         tuple(BOOTSTRAP_KEY.values()): bootstrap,
         tuple(FIXTURES_KEY.values()): fixtures,
         tuple(LIVE_FIXTURES_KEY.values()): live,
+        tuple(FIXTURE_XG_KEY.values()): xg,
     }
 
     def side_effect(*, Key: dict):
@@ -93,6 +94,27 @@ def test_serves_the_table(mock_table, fpl):
     assert body["live"] is False
     assert body["teams"][0]["live"] is None
     mock_table.put_item.assert_not_called()
+
+
+def test_matches_carry_the_ingested_xg(mock_table, fpl):
+    _wire(mock_table, _bootstrap(), _item(FIXTURES_KEY, FIXTURES),
+          xg=_item(FIXTURE_XG_KEY, {"1": ["0.40", "1.90"]}))
+
+    arsenal = json.loads(lambda_handler({}, None)["body"])["teams"][0]
+
+    assert (arsenal["matches"][0]["xg"], arsenal["matches"][0]["xg_conceded"]) == (1.9, 0.4)
+
+
+@pytest.mark.parametrize("xg", [
+    None, _item(FIXTURE_XG_KEY, {"1": ["0.40", "1.90"]}, SCHEMA_VERSION + 1),
+])
+def test_table_is_served_without_usable_xg(mock_table, fpl, xg):
+    _wire(mock_table, _bootstrap(), _item(FIXTURES_KEY, FIXTURES), xg=xg)
+
+    result = lambda_handler({}, None)
+
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"])["teams"][0]["matches"][0]["xg"] is None
 
 
 @pytest.mark.parametrize("bootstrap_present,fixtures_present", [(False, True), (True, False)])

@@ -1,3 +1,4 @@
+import type { ClubFixture } from './fixturesUpcoming';
 import { requestJson } from './http';
 
 export type MatchResult = 'W' | 'D' | 'L';
@@ -11,6 +12,15 @@ export type LiveMatch = {
   conceded: number;
   /** The result if it ended now. */
   result: MatchResult;
+};
+
+/** A settled match, from the club's side. */
+export type ClubMatch = Pick<ClubFixture, 'opponent' | 'is_home'> & {
+  scored: number;
+  conceded: number;
+  /** Null until the overnight history ingest has the match's xG. */
+  xg: number | null;
+  xg_conceded: number | null;
 };
 
 export type LeagueTableClub = {
@@ -32,12 +42,12 @@ export type LeagueTableClub = {
   /** Every settled result this season, oldest first. A match in play is
    *  left out: it's in `live`. */
   results: MatchResult[];
-  /** Every match's `[scored, conceded]`, oldest first, matching `results`.
-   *  Optional because the web app can ship a few minutes before the
-   *  backend that sends it. */
-  scores?: [number, number][];
+  /** Every settled match, oldest first, matching `results`. Optional
+   *  because the web app can ship a few minutes before the backend that
+   *  sends it. */
+  matches?: ClubMatch[];
   /** The club's match in play, or null. Optional for the same reason as
-   *  `scores`. */
+   *  `matches`. */
   live?: LiveMatch | null;
 };
 
