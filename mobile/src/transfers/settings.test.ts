@@ -6,6 +6,7 @@ import {
   countActiveFilters,
   freeTransfersOverrideFor,
   pluralize,
+  toggleId,
 } from './settings';
 
 describe('option lists', () => {
@@ -38,19 +39,26 @@ describe('freeTransfersOverrideFor', () => {
 
 describe('countActiveFilters', () => {
   it('is zero for defaults', () => {
-    expect(countActiveFilters([], DEFAULT_TRANSFER_SETTINGS)).toBe(0);
+    expect(countActiveFilters([], DEFAULT_TRANSFER_SETTINGS, [])).toBe(0);
   });
 
-  it('counts each position plus a free-transfer override', () => {
+  it('counts each position and kept player plus a free-transfer override', () => {
     expect(
-      countActiveFilters([2, 3], { maxTransfers: 3, freeTransfersOverride: 0 }),
-    ).toBe(3);
+      countActiveFilters([2, 3], { maxTransfers: 3, freeTransfersOverride: 0 }, [101]),
+    ).toBe(4);
   });
 
   it('ignores max transfers, which is set outside the dialog', () => {
     expect(
-      countActiveFilters([], { ...DEFAULT_TRANSFER_SETTINGS, maxTransfers: 5 }),
+      countActiveFilters([], { ...DEFAULT_TRANSFER_SETTINGS, maxTransfers: 5 }, []),
     ).toBe(0);
+  });
+});
+
+describe('toggleId', () => {
+  it('adds a missing id and removes a present one', () => {
+    expect(toggleId([1], 2)).toEqual([1, 2]);
+    expect(toggleId([1, 2], 1)).toEqual([2]);
   });
 });
 

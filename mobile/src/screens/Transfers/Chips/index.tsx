@@ -38,6 +38,7 @@ const WILDCARD_TRANSFER_PARAMS = {
   positions: [],
   maxTransfers: DEFAULT_MAX_TRANSFERS,
   freeTransfers: null,
+  keep: [],
 };
 
 /**

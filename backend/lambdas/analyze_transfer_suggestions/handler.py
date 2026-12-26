@@ -16,6 +16,8 @@ Query params:
   The app sends it when the user edits their FT count (e.g. after making
   transfers the public history doesn't show yet). The derived count is
   still returned as ``derived_free_transfers``.
+- ``keep=101,205`` — squad player ids never to sell. Ids outside the
+  squad are ignored.
 
 Inputs (from DDB cache, with cache-aside FPL fetches for per-team data):
 - entry#{teamId}                — bank + current_event (cache-aside)
@@ -180,18 +182,23 @@ def _parse_positions(event: dict[str, Any]) -> set[int] | None:
     suggestions"). An empty/missing query param parses as None so the
     default behaviour is unchanged.
     """
+    return _parse_id_set(event, "positions") or None
+
+
+def _parse_kept_ids(event: dict[str, Any]) -> set[int]:
+    """Parse ``?keep=101,205`` into the squad player ids never to sell."""
+    return _parse_id_set(event, "keep")
+
+
+def _parse_id_set(event: dict[str, Any], name: str) -> set[int]:
+    """A comma-separated query param as positive ints, skipping anything
+    else. Empty when the param is absent."""
     params = event.get("queryStringParameters") or {}
-    raw = params.get("positions") if isinstance(params, dict) else None
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    out: set[int] = set()
-    for token in raw.split(","):
-        token = token.strip()
-        if token.isdigit():
-            value = int(token)
-            if value > 0:
-                out.add(value)
-    return out if out else None
+    raw = params.get(name) if isinstance(params, dict) else None
+    if not isinstance(raw, str):
+        return set()
+    tokens = (token.strip() for token in raw.split(","))
+    return {int(t) for t in tokens if t.isdigit() and int(t) > 0}
 
 
 def _fetch_with_cache(
@@ -420,6 +427,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return _response(400, {"error": "invalid team id"})
     horizon = _parse_horizon(event)
     position_filter = _parse_positions(event)
+    kept_ids = _parse_kept_ids(event)
     max_transfers = _parse_max_transfers(event)
     free_transfers_override = _parse_free_transfers(event)
 
@@ -586,6 +594,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         free_transfers=free_transfers,
         max_transfers=max_transfers,
         top_n=TOP_N,
+        kept_ids=kept_ids,
     )
 
     return _response(

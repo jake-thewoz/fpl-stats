@@ -21,6 +21,7 @@ export function BundleCard({
   isTopRanked,
   isExpanded,
   onToggle,
+  onKeepPlayer,
 }: {
   bundle: TransferBundle;
   playersById: Map<number, Player>;
@@ -28,35 +29,37 @@ export function BundleCard({
   isTopRanked: boolean;
   isExpanded: boolean;
   onToggle: () => void;
+  /** Stop suggesting plans that sell this player. */
+  onKeepPlayer: (id: number) => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const isMulti = bundle.num_transfers > 1;
 
   return (
-    <Pressable
-      onPress={onToggle}
-      style={({ pressed }) => [
-        styles.card,
-        isTopRanked && styles.cardTopRanked,
-        pressed && styles.cardPressed,
-      ]}
-      accessibilityRole="button"
-      accessibilityState={{ expanded: isExpanded }}
-      accessibilityLabel={
-        isExpanded ? 'Collapse bundle details' : 'Expand bundle details'
-      }
-    >
-      <BundleSummary bundle={bundle} />
-      {bundle.moves.map((move) => (
-        <MoveRow
-          key={`${move.out.player_id}-${move.in.player_id}`}
-          move={move}
-          playersById={playersById}
-        />
-      ))}
-      <View style={styles.chevronRow}>
-        <Text style={styles.chevron}>{isExpanded ? '▴' : '▾'}</Text>
-      </View>
+    <View style={[styles.card, isTopRanked && styles.cardTopRanked]}>
+      {/* The details sit outside the toggle: they hold buttons of their
+          own, and on web a button can't contain another. */}
+      <Pressable
+        onPress={onToggle}
+        style={({ pressed }) => [styles.cardToggle, pressed && styles.cardPressed]}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: isExpanded }}
+        accessibilityLabel={
+          isExpanded ? 'Collapse bundle details' : 'Expand bundle details'
+        }
+      >
+        <BundleSummary bundle={bundle} />
+        {bundle.moves.map((move) => (
+          <MoveRow
+            key={`${move.out.player_id}-${move.in.player_id}`}
+            move={move}
+            playersById={playersById}
+          />
+        ))}
+        <View style={styles.chevronRow}>
+          <Text style={styles.chevron}>{isExpanded ? '▴' : '▾'}</Text>
+        </View>
+      </Pressable>
       {isExpanded
         ? bundle.moves.map((move, i) => (
             <View key={`compare-${move.out.player_id}-${move.in.player_id}`}>
@@ -66,10 +69,18 @@ export function BundleCard({
                 </Text>
               ) : null}
               <CompareTable move={move} />
+              <Pressable
+                onPress={() => onKeepPlayer(move.out.player_id)}
+                style={({ pressed }) => [styles.keepBtn, pressed && styles.chipPressed]}
+                accessibilityRole="button"
+                accessibilityHint="Hides every plan that sells this player"
+              >
+                <Text style={styles.keepBtnText}>Keep {move.out.web_name}</Text>
+              </Pressable>
             </View>
           ))
         : null}
-    </Pressable>
+    </View>
   );
 }
 

@@ -43,8 +43,16 @@ export function freeTransfersOverrideFor(
 export function countActiveFilters(
   positions: readonly number[],
   settings: TransferSettings,
+  keptIds: readonly number[],
 ): number {
-  return positions.length + (settings.freeTransfersOverride !== null ? 1 : 0);
+  return (
+    positions.length + (settings.freeTransfersOverride !== null ? 1 : 0) + keptIds.length
+  );
+}
+
+/** Adds the id if it's missing, removes it if it's there. */
+export function toggleId(ids: readonly number[], id: number): readonly number[] {
+  return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 }
 
 export function pluralize(count: number, singular: string, plural: string): string {

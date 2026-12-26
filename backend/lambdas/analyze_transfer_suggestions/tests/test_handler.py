@@ -301,9 +301,11 @@ def _event(
     positions=None,
     max_transfers=None,
     free_transfers=None,
+    keep=None,
 ):
     qs: dict[str, str] | None = None
-    if any(p is not None for p in (horizon, positions, max_transfers, free_transfers)):
+    params = (horizon, positions, max_transfers, free_transfers, keep)
+    if any(p is not None for p in params):
         qs = {}
         if horizon is not None:
             qs["horizon"] = str(horizon)
@@ -313,6 +315,8 @@ def _event(
             qs["max_transfers"] = str(max_transfers)
         if free_transfers is not None:
             qs["free_transfers"] = str(free_transfers)
+        if keep is not None:
+            qs["keep"] = keep
     return {
         "pathParameters": {"teamId": team_id},
         "queryStringParameters": qs,
@@ -770,6 +774,26 @@ def test_position_filter_mixed_valid_and_garbage_keeps_valid(mock_table):
     body = _body(lambda_handler(_event(positions="2,not-a-number,3", max_transfers=1), None))
     assert all(s["out"]["position_id"] in (2, 3) for s in _moves_in(body))
     assert len(_moves_in(body)) > 0
+
+
+# ---------------------------------------------------------------------------
+# Kept players (`?keep=101,205`)
+# ---------------------------------------------------------------------------
+
+
+def test_kept_player_is_never_sold(mock_table):
+    """CheapDef (401) is the only sale the default bank allows."""
+    body = _body(lambda_handler(_event(keep="401"), None))
+    assert body["bundles"] == []
+    # He's still in the squad, so its xP doesn't change.
+    assert body["current_squad_xp"] == 52.0
+
+
+def test_keep_ignores_garbage_and_players_outside_the_squad(mock_table):
+    unfiltered = _body(lambda_handler(_event(), None))
+    body = _body(lambda_handler(_event(keep="abc,,-4,503"), None))
+    assert body == unfiltered
+    assert body["bundles"]
 
 
 # ---------------------------------------------------------------------------

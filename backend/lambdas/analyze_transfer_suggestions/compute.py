@@ -10,7 +10,7 @@ import heapq
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Callable, Iterable, Iterator
+from typing import Callable, Collection, Iterable, Iterator
 
 from schemas import EntryChip, EntryHistory, Player
 
@@ -227,6 +227,7 @@ def _per_slot_candidate_moves(
     squad_ids: set[int],
     horizon_xps: dict[int, float],
     bank: int,
+    kept_ids: Collection[int],
 ) -> list[list[TransferCandidate]]:
     """For each squad slot, its replacement candidates ranked by gross
     delta-xp.
@@ -240,7 +241,9 @@ def _per_slot_candidate_moves(
     Bank and team-count constraints are otherwise NOT applied here.
     They're bundle-level concerns checked later, since a single
     expensive swap might be valid only in combination with a cheaper
-    sell elsewhere in the same bundle."""
+    sell elsewhere in the same bundle.
+
+    A kept player's slot gets no candidates, so no bundle sells him."""
     slots_by_position: dict[int, list[Player]] = defaultdict(list)
     for out_p in squad:
         slots_by_position[out_p.element_type].append(out_p)
@@ -261,6 +264,9 @@ def _per_slot_candidate_moves(
 
     per_slot: list[list[TransferCandidate]] = []
     for out_p in squad:
+        if out_p.id in kept_ids:
+            per_slot.append([])
+            continue
         out_xp = horizon_xps.get(out_p.id, 0.0)
         per_slot.append([
             TransferCandidate(
@@ -358,6 +364,7 @@ def suggest_transfer_bundles(
     free_transfers: int,
     max_transfers: int,
     top_n: int,
+    kept_ids: Collection[int] = frozenset(),
 ) -> list[TransferBundle]:
     """Generate, filter, and rank multi-transfer bundles by net delta-xp.
 
@@ -376,6 +383,10 @@ def suggest_transfer_bundles(
 
     ``max_transfers`` is clamped to ``MAX_BUNDLE_SIZE``.
 
+    ``kept_ids`` are squad players never to sell. They belong in ``squad``
+    all the same: they still count toward the 3-per-team rule and can't be
+    bought again.
+
     Tiebreaker by num_transfers ascending (prefer fewer moves at equal
     net) and by player_id sequence (stable across runs).
     """
@@ -392,6 +403,7 @@ def suggest_transfer_bundles(
         squad_ids=squad_ids,
         horizon_xps=horizon_xps,
         bank=bank,
+        kept_ids=kept_ids,
     )
 
     # Lookup for is_valid_bundle's team-count simulation. Includes both

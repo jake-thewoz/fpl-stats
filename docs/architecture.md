@@ -121,6 +121,7 @@ All routes are `GET`. Lambdas marked **cache-aside** call FPL on a miss; the res
 | `max_transfers` | 2 (max 5) | Largest bundle size considered. |
 | `free_transfers` | derived | Overrides the derived count, e.g. after transfers the public history doesn't show yet. The derived count is still returned as `derived_free_transfers`. |
 | `positions` | all | Comma-separated FPL `element_type` ids (1 GK, 2 DEF, 3 MID, 4 FWD). |
+| `keep` | none | Comma-separated squad player ids never to sell. They still count toward the 3-per-team rule. |
 
 API Gateway's integration timeout is capped at 30 s, so the transfers Lambda's timeout is already at the ceiling.
 
@@ -149,7 +150,7 @@ One Expo (React Native + TypeScript) codebase, exported for web and hosted on Am
 | --- | --- | --- |
 | My Team | Pitch / List views, Yours / Suggested lineup / Wildcard squad | entry → picks → live points, plus players, xP, gameweek |
 | Players | Sortable, filterable pool with removable filter chips; your players dimmed | players, xP, your team (to dim owned players), gameweek |
-| Transfers | Ranked bundle cards with bank and hit pills; horizon, max transfers and free-transfer controls | transfers, players, gameweek |
+| Transfers | Ranked bundle cards with bank and hit pills; horizon, max transfers, free-transfer, position and keep-player controls | transfers, players, gameweek |
 | Friends | Friends list, add by team id, import a classic league, manage, tap a friend to see their squad | one `/entry` per friend, league members, picks/live for Friend Team |
 | Settings | Team id, theme (light / dark / system) | gameweek (banner only) |
 

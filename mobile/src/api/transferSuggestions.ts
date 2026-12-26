@@ -101,11 +101,13 @@ export type TransferSuggestionsParams = {
   maxTransfers: number;
   /** Null → server derives the count from FPL history. */
   freeTransfers: number | null;
+  /** Squad player ids never to sell. Ids outside the squad do nothing. */
+  keep: readonly number[];
 };
 
 export async function fetchTransferSuggestions(
   teamId: string,
-  { horizon, positions, maxTransfers, freeTransfers }: TransferSuggestionsParams,
+  { horizon, positions, maxTransfers, freeTransfers, keep }: TransferSuggestionsParams,
   signal?: AbortSignal,
 ): Promise<TransferSuggestionsResponse> {
   const params = new URLSearchParams({
@@ -117,6 +119,9 @@ export async function fetchTransferSuggestions(
   }
   if (freeTransfers !== null) {
     params.set('free_transfers', String(freeTransfers));
+  }
+  if (keep.length > 0) {
+    params.set('keep', keep.join(','));
   }
   return requestJson<TransferSuggestionsResponse>(
     `/analytics/squad/${teamId}/transfers?${params.toString()}`,
