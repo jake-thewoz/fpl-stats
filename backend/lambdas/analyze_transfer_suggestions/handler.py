@@ -574,22 +574,16 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             len(squad),
         )
 
-    # Position filter applies to BOTH sides of every swap. FPL's same-
-    # position rule (enforced inside the bundle compute) means a swap is
-    # always position(out) == position(in), so filtering both squad and
-    # candidate pool to the same set yields the right answer naturally.
+    # A position filter keeps every squad player outside it. They stay in
+    # the squad because they count toward the 3-per-team rule. Swaps are
+    # same-position, so this limits the players bought too.
     if position_filter is not None:
-        squad = [p for p in squad if p.element_type in position_filter]
-        candidate_pool = [
-            p for p in bootstrap.players if p.element_type in position_filter
-        ]
-    else:
-        candidate_pool = bootstrap.players
+        kept_ids |= {p.id for p in squad if p.element_type not in position_filter}
 
     bundles = suggest_transfer_bundles(
         squad=squad,
         bank=entry.last_deadline_bank or 0,
-        candidate_pool=candidate_pool,
+        candidate_pool=bootstrap.players,
         horizon_xps=horizon_xps,
         free_transfers=free_transfers,
         max_transfers=max_transfers,

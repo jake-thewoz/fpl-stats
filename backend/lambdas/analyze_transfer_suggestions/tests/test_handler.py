@@ -776,6 +776,30 @@ def test_position_filter_mixed_valid_and_garbage_keeps_valid(mock_table):
     assert len(_moves_in(body)) > 0
 
 
+def test_position_filter_still_counts_the_whole_squad_per_team(mock_table):
+    """Three midfielders from team 6 rule out CheapDef2 (team 6), the only
+    DEF upgrade, even when the filter is DEF only."""
+    midfielders = [_player(i, f"Mid{i}", 6, 3, 60) for i in (601, 602, 603)]
+    bootstrap = {
+        **BOOTSTRAP_DATA,
+        "players": [*BOOTSTRAP_DATA["players"], *midfielders],
+    }
+    pick = PICKS_CACHE["picks"][0]
+    squad_ids = [401, 601, 602, 603]
+    picks = {**PICKS_CACHE, "picks": [{**pick, "element": i} for i in squad_ids]}
+
+    def get_item(Key):
+        if Key["pk"] == "fpl#bootstrap":
+            return {"Item": _cached_item(Key["pk"], Key["sk"], bootstrap)}
+        if "#gw#" in Key["pk"]:
+            return {"Item": _cached_item(Key["pk"], Key["sk"], picks)}
+        return _ddb_get_item_default(Key)
+    mock_table.get_item.side_effect = get_item
+
+    body = _body(lambda_handler(_event(positions="2"), None))
+    assert body["bundles"] == []
+
+
 # ---------------------------------------------------------------------------
 # Kept players (`?keep=101,205`)
 # ---------------------------------------------------------------------------
