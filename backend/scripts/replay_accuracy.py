@@ -53,6 +53,7 @@ from season_archive import (  # noqa: E402
 )
 from xp_v2 import load_default_coefficients  # noqa: E402
 from xp_v2_features import (  # noqa: E402
+    DEFAULT_ABSENCE_DISCOUNT,
     DEFAULT_PLAY_RATE_HALF_LIFE_GWS,
     FeatureWindow,
     load_default_priors,
@@ -106,6 +107,15 @@ def parse_play_rate_half_life(value: str) -> float | None:
 def add_play_rate_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--play-rate-half-life", type=parse_play_rate_half_life,
                         default=DEFAULT_PLAY_RATE_HALF_LIFE_GWS, metavar="GAMEWEEKS", help=PLAY_RATE_HELP)
+    parser.add_argument("--absence-discount", type=float, default=DEFAULT_ABSENCE_DISCOUNT,
+                        help="How far to forgive a regular's absence once he's back: 0 counts the "
+                             "missed matches in full, 1 leaves them out (default %(default)s).")
+
+
+def feature_window(args: argparse.Namespace) -> FeatureWindow:
+    """The window ``add_play_rate_argument``'s options ask for."""
+    return FeatureWindow(play_rate_half_life_gws=args.play_rate_half_life,
+                         absence_discount=args.absence_discount)
 
 
 def build_fixture_strength(name: str, season: str) -> FixtureStrength:
@@ -157,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         first_gameweek=args.first_gameweek,
         coefs=load_default_coefficients(),
         priors=load_default_priors(),
-        window=FeatureWindow(play_rate_half_life_gws=args.play_rate_half_life),
+        window=feature_window(args),
         fixture_strength=build_fixture_strength(args.strength, args.season),
     )
     run_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")

@@ -176,12 +176,15 @@ Guards and fallbacks:
   season-long `season_play_rate = min(1.0, season_minutes / (90 ×
   gws_completed))`. `--play-rate-half-life season` in the replay tools
   uses it everywhere, for comparison.
-- **Returning from injury.** Fixtures missed injured count as zeros, so
-  a starter back from a 4-GW absence starts near 0.4 and recovers in
-  about three matches. That's quicker than the season-long rate, which
-  stayed dragged down for most of the season. Excluding flagged weeks
-  would fix it, but needs flag history in the analyzer (S3 snapshots,
-  #257): not done.
+- **Returning from injury.** A regular's absence is left out of his play
+  rate once he has played again (`play_rate_without_absences`): 3 or more
+  matches missed in a row, after a play rate of at least 0.7 over at least
+  4 matches. Otherwise eight weeks out reads like being dropped. Players
+  just back averaged 2.20 points against a predicted 1.31; leaving the
+  absence out predicts 1.91
+  (`backtest_results/returning-players-2026-12-27.md`). An unflagged player
+  who hasn't played since still has it counted in full, because he may have
+  been dropped. Telling the two apart needs flag history (#257).
 - **Rotation by club** (#142 part b) is not modelled.
 
 **Horizon decay** (`layers/fpl_schemas/python/xp_v2.py:availability_curve`):
@@ -191,7 +194,10 @@ player's play rate across the horizon
 (`AVAILABILITY_DECAY_CURVE = (0.0, 0.4, 0.7, 0.9, 1.0)`). A flagged-50%
 starter with a 0.9 play rate gets 0.5 next GW, 0.66 the GW after, 0.9 by
 GW+4. That captures typical short-term injury recovery without modelling
-per-injury detail. `p60` for each horizon GW is `p_any × historical_p60`.
+per-injury detail. A regular with a 25–75% flag recovers toward the
+rate he had before his absence, even if he hasn't played since; with a 0%
+flag he recovers toward his play rate, absence included, as nothing says
+when he'll be back. `p60` for each horizon GW is `p_any × historical_p60`.
 
 An unflagged player's base already *is* his play rate, so his `p_any` is
 flat across the horizon. Until #233 the curve recovered toward 1.0 for

@@ -167,6 +167,13 @@ def has_availability_flag(status: str | None, chance_of_playing: int | None) -> 
     )
 
 
+def is_expected_back(chance_of_playing: int | None) -> bool:
+    """FPL gives the player some chance of playing next, but not a full
+    one: a doubt, or an injured player close to a return. A chance of 0
+    says nothing about when he'll be back."""
+    return chance_of_playing is not None and 0 < chance_of_playing < FULL_CHANCE_OF_PLAYING
+
+
 def minutes_probability_from_flag(
     *,
     status: str | None,

@@ -45,6 +45,7 @@ from replay_accuracy import (  # noqa: E402
     STRENGTH_HELP,
     STRENGTH_NAMES,
     add_play_rate_argument,
+    feature_window,
     build_fixture_strength,
 )
 from replay_chips import (  # noqa: E402
@@ -80,7 +81,7 @@ from season_replay_report import ChipComparison, ChipRun, render_replay_report  
 from squad_optimizer import TENTHS_PER_MILLION  # noqa: E402
 from transfer_planner import PlanSettings  # noqa: E402
 from xp_v2 import load_coefficients, load_default_coefficients  # noqa: E402
-from xp_v2_features import FeatureWindow, load_default_priors  # noqa: E402
+from xp_v2_features import load_default_priors  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -140,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     coefs = load_coefficients(args.coefficients) if args.coefficients else load_default_coefficients()
     xp_scorer = XpScorer(
         coefs=coefs, priors=load_default_priors(),
-        window=FeatureWindow(play_rate_half_life_gws=args.play_rate_half_life),
+        window=feature_window(args),
         fixture_strength=build_fixture_strength(args.strength, season.season),
         flags=flags,
     )

@@ -67,6 +67,7 @@ from minutes_drift import minutes_drift
 from xp_compute import (
     fixtures_in_gw_for_team,
     has_availability_flag,
+    is_expected_back,
     minutes_probability_with_selection,
     upcoming_gameweek_ids,
 )
@@ -93,7 +94,7 @@ log.setLevel(logging.INFO)
 # so consumers can correlate predictions with the model that produced
 # them. After Phase 3 fits a new coefficient set, that PR should bump
 # this string (e.g. "v2.0-fit-2026-04-28").
-MODEL_VERSION = "v2.1-team-xgc-fix"
+MODEL_VERSION = "v2.2-returning-regulars"
 PLAYER_XP_PK = "analytics#player_xp_v2"
 
 # Number of upcoming GWs to pre-compute horizon predictions for. Mirrors
@@ -325,13 +326,25 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 window=feature_window,
             )
             mins_prob = minutes_probability_with_selection(player, play_rate)
+            # What later gameweeks recover toward. For a regular on his way
+            # back that isn't his play rate, which the absence dragged down.
+            recovered_rate = play_rate
+            if is_expected_back(player.chance_of_playing_next_round):
+                recovered_rate = play_rate_at_gw(
+                    history=rows_by_player[player.id],
+                    season_minutes=player.minutes or 0,
+                    as_of_gw=gw,
+                    gws_completed=gws_completed,
+                    window=feature_window,
+                    is_returning=True,
+                )
 
             horizon_components: dict[int, XpV2Components] = xp_for_horizon(
                 position=player.element_type,
                 rates=rates,
                 fixtures_by_gw=fixtures_by_gw,
                 base_minutes_prob=mins_prob,
-                recovered_minutes_prob=play_rate,
+                recovered_minutes_prob=recovered_rate,
                 coefs=coefs,
             )
 

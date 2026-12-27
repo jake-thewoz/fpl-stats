@@ -25,12 +25,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import partial
 from typing import Callable, Protocol
 
 from flag_history import FlagState
 from schemas import Fixture, PlayerHistoryRow
 from season_data import SeasonData
-from xp_compute import minutes_probability_from_flag
+from xp_compute import is_expected_back, minutes_probability_from_flag
 from xp_v2 import FixtureContext, V2Coefficients, XpV2Components, xp_for_horizon
 from xp_v2_features import (
     FeatureWindow,
@@ -186,13 +187,15 @@ def predict_components(
             ),
             team_xgc_by_team[team_id],
         )
-        minutes_prob = play_rate_at_gw(
+        play_rate = partial(
+            play_rate_at_gw,
             history=player_rows,
             season_minutes=sum(row.minutes for row in player_rows if row.round < as_of_gw),
             as_of_gw=as_of_gw,
             gws_completed=as_of_gw - 1,
             window=window,
         )
+        minutes_prob = play_rate()
         fixtures_by_gw = {
             gameweek: [
                 _fixture_context(season, fixture, team_id, fixture_strength, as_of_gw,
@@ -202,14 +205,17 @@ def predict_components(
             for gameweek in target_gameweeks
         }
         base_minutes_prob = minutes_prob
+        recovered_minutes_prob = minutes_prob
         if flag_of is not None:
             flag = flag_of(player_id)
             base_minutes_prob = minutes_probability_from_flag(
                 status=flag.status, chance_of_playing=flag.chance, season_play_rate=minutes_prob,
             )
+            if is_expected_back(flag.chance):
+                recovered_minutes_prob = play_rate(is_returning=True)
         components_by_gw = xp_for_horizon(
             position=position, rates=rates, fixtures_by_gw=fixtures_by_gw,
-            base_minutes_prob=base_minutes_prob, recovered_minutes_prob=minutes_prob, coefs=coefs,
+            base_minutes_prob=base_minutes_prob, recovered_minutes_prob=recovered_minutes_prob, coefs=coefs,
         )
         predictions[player_id] = components_by_gw
     return predictions
