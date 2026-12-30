@@ -25,6 +25,7 @@ from xp_v2_features import (
     load_default_priors,
     merge_team_xgc,
     play_rate_at_gw,
+    play_rate_without_absences,
     recent_play_rate,
     season_play_rate,
 )
@@ -643,3 +644,81 @@ def test_play_rate_at_gw_uses_recent_minutes_from_the_first_gameweek() -> None:
 def test_play_rate_at_gw_before_any_gameweek_is_full() -> None:
     assert play_rate_at_gw(history=[], season_minutes=0, as_of_gw=1, gws_completed=0,
                            window=_DEFAULT_WINDOW) == 1.0
+
+
+# ---------------------------------------------------------------------------
+# Regulars back from an absence
+# ---------------------------------------------------------------------------
+
+
+def _season(*minutes: int) -> list[PlayerHistoryRow]:
+    """One match a gameweek from gameweek 1."""
+    return [_row(round_=gw, minutes=mins) for gw, mins in enumerate(minutes, start=1)]
+
+
+def _rate(history: list[PlayerHistoryRow], *, is_returning: bool = False,
+          window: FeatureWindow = _DEFAULT_WINDOW) -> float:
+    gws_completed = len(history)
+    return play_rate_at_gw(
+        history=history, season_minutes=sum(row.minutes for row in history),
+        as_of_gw=gws_completed + 1, gws_completed=gws_completed, window=window,
+        is_returning=is_returning,
+    )
+
+
+COUNT_ABSENCES = FeatureWindow(absence_discount=0.0)
+
+
+def test_regular_back_from_an_absence_keeps_his_play_rate() -> None:
+    history = _season(90, 90, 90, 90, 90, 0, 0, 0, 0, 90)
+
+    assert _rate(history) == 1.0
+    assert _rate(history, window=COUNT_ABSENCES) < 0.6
+
+
+def test_matches_since_the_return_still_count() -> None:
+    """He comes back to the bench: that's a real signal, not the absence."""
+    full_return = _season(90, 90, 90, 90, 90, 0, 0, 0, 90, 90)
+    from_the_bench = _season(90, 90, 90, 90, 90, 0, 0, 0, 15, 15)
+
+    assert _rate(from_the_bench) < _rate(full_return)
+
+
+def test_matches_before_the_absence_count_as_more_recent() -> None:
+    """Skipping the gap leaves the rate he'd have had without it."""
+    with_gap = _season(90, 60, 90, 90, 0, 0, 0, 30)
+    without_gap = _season(90, 60, 90, 90, 30)
+
+    assert _rate(with_gap) == pytest.approx(_rate(without_gap))
+
+
+@pytest.mark.parametrize(
+    "minutes",
+    [
+        (90, 90, 90, 90, 90, 0, 0, 90),      # too short to be an absence
+        (10, 0, 20, 10, 0, 0, 0, 0, 10),     # never a regular
+        (90, 90, 90, 0, 0, 0, 0, 90),        # too few matches to call him one
+        (90, 90, 90, 90, 90, 0, 0, 0, 0),    # hasn't come back
+    ],
+)
+def test_other_missed_matches_count_in_full(minutes: tuple[int, ...]) -> None:
+    history = _season(*minutes)
+
+    assert _rate(history) == _rate(history, window=COUNT_ABSENCES)
+
+
+def test_ongoing_absence_is_left_out_only_when_returning() -> None:
+    injured = _season(90, 90, 90, 90, 90, 0, 0, 0, 0)
+
+    assert _rate(injured) < 0.5
+    assert _rate(injured, is_returning=True) == 1.0
+
+
+def test_absence_does_not_leak_the_match_being_predicted() -> None:
+    """Whether he plays in the predicted gameweek must not end his absence."""
+    history = _season(90, 90, 90, 90, 90, 0, 0, 0, 90)
+
+    rate = play_rate_without_absences(history=history, as_of_gw=9, half_life_gws=HALF_LIFE_GWS,
+                                      include_ongoing=False)
+
+    assert rate == recent_play_rate(history=history, as_of_gw=9, half_life_gws=HALF_LIFE_GWS)
