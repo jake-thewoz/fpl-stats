@@ -24,6 +24,7 @@ import { indexPlayerStats } from '../../api/playerStats';
 import { useFocusedTeamId } from '../../hooks/useFocusedTeamId';
 import { useFocusedPlayersConfig } from '../../hooks/useFocusedPlayersConfig';
 import { useGridSort } from '../../hooks/useGridSort';
+import { EntryNotFoundError } from '../../api/entry';
 import { LoadingView } from '../../components/LoadingView';
 import { ErrorView } from '../../components/ErrorView';
 import { ActiveFilterChips } from '../../components/ActiveFilterChips';
@@ -95,7 +96,11 @@ export default function MyTeamScreen({ navigation, route }: Props) {
   if (teamId === undefined) return <LoadingView />;
   if (teamId === null) {
     return (
-      <NoTeamIdView onOpenSettings={() => navigation.getParent()?.navigate('Settings')} />
+      <TeamIdPrompt
+        title="No team ID set"
+        body="Add your Fantasy Premier League team ID in Settings to see your squad here."
+        onOpenSettings={() => navigation.getParent()?.navigate('Settings')}
+      />
     );
   }
   return (
@@ -286,6 +291,15 @@ function MyTeamContent({
 
   if (state.status === 'loading') return <LoadingView />;
   if (state.status === 'error') {
+    if (myTeamQuery.queries.some((query) => query.error instanceof EntryNotFoundError)) {
+      return (
+        <TeamIdPrompt
+          title="FPL team not found"
+          body={`No FPL team has the ID ${teamId}. Check the number in Settings.`}
+          onOpenSettings={() => navigation.getParent()?.navigate('Settings')}
+        />
+      );
+    }
     return (
       <ErrorView
         title="Couldn't load your team"
@@ -476,15 +490,22 @@ function MyTeamContent({
   );
 }
 
-function NoTeamIdView({ onOpenSettings }: { onOpenSettings: () => void }) {
+/** Shown when the saved team ID is missing or matches no team. */
+function TeamIdPrompt({
+  title,
+  body,
+  onOpenSettings,
+}: {
+  title: string;
+  body: string;
+  onOpenSettings: () => void;
+}) {
   const styles = useThemedStyles(makeStyles);
 
   return (
     <View style={styles.emptyContainer}>
-      <Text style={styles.emptyTitle}>No team ID set</Text>
-      <Text style={styles.emptyBody}>
-        Add your Fantasy Premier League team ID in Settings to see your squad here.
-      </Text>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptyBody}>{body}</Text>
       <Pressable
         onPress={onOpenSettings}
         style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}

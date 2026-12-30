@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
-import { fetchEntry, EntryNotFoundError, type Entry } from '../api/entry';
+import { checkTeamId } from '../api/checkTeamId';
+import type { Entry } from '../api/entry';
 import { addFriend } from '../storage/friends';
-import { isValidFplTeamId } from '../storage/user';
 import type { AddFriendScreenProps } from '../navigation/types';
 import {
   effects,
@@ -32,34 +32,15 @@ export default function AddFriendScreen({ navigation }: Props) {
   const [saving, setSaving] = useState(false);
 
   async function onValidate() {
-    const trimmed = teamIdInput.trim();
-    if (!isValidFplTeamId(trimmed)) {
-      setStep({
-        status: 'error',
-        message: 'Enter a positive number — the FPL team ID.',
-      });
+    setStep({ status: 'validating' });
+    const check = await checkTeamId(teamIdInput);
+    if (check.status === 'invalid') {
+      setStep({ status: 'error', message: check.message });
       return;
     }
-    setStep({ status: 'validating' });
-    try {
-      const resp = await fetchEntry(trimmed);
-      setStep({ status: 'validated', entry: resp.entry });
-      // Pre-fill the alias with the team name; user can rename before saving.
-      setAlias(resp.entry.name);
-    } catch (err) {
-      if (err instanceof EntryNotFoundError) {
-        setStep({
-          status: 'error',
-          message: `No FPL team found with ID ${trimmed}. Double-check the number on their Points page.`,
-        });
-      } else {
-        const message = err instanceof Error ? err.message : String(err);
-        setStep({
-          status: 'error',
-          message: `Couldn't validate — ${message}. Try again.`,
-        });
-      }
-    }
+    setStep({ status: 'validated', entry: check.entry });
+    // Pre-fill the alias with the team name; user can rename before saving.
+    setAlias(check.entry.name);
   }
 
   async function onSave() {

@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
-import {
-  clearFplTeamId,
-  getFplTeamId,
-  isValidFplTeamId,
-  setFplTeamId,
-} from '../storage/user';
+import { checkTeamId } from '../api/checkTeamId';
+import { clearFplTeamId, getFplTeamId, setFplTeamId } from '../storage/user';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
 import { HelpDialog } from '../help/HelpDialog';
@@ -40,6 +36,7 @@ export default function SettingsScreen(_props: Props) {
   const [editing, setEditing] = useState(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -48,16 +45,24 @@ export default function SettingsScreen(_props: Props) {
   }, []);
 
   async function onSave() {
-    const trimmed = input.trim();
-    if (!isValidFplTeamId(trimmed)) {
-      setError('Enter a positive number — your FPL team ID.');
-      return;
-    }
     setError(null);
-    await setFplTeamId(trimmed);
-    setCurrentId(trimmed);
-    setEditing(false);
-    setInput('');
+    setSaving(true);
+    try {
+      const check = await checkTeamId(input);
+      if (check.status === 'invalid') {
+        setError(check.message);
+        return;
+      }
+      const teamId = String(check.entry.id);
+      await setFplTeamId(teamId);
+      setCurrentId(teamId);
+      setEditing(false);
+      setInput('');
+    } catch {
+      setError("Couldn't save. Try again.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function onConfirmClear() {
@@ -110,6 +115,7 @@ export default function SettingsScreen(_props: Props) {
               keyboardType="number-pad"
               autoFocus
               autoCorrect={false}
+              editable={!saving}
               accessibilityLabel="FPL team ID"
             />
             {error && <Text style={styles.error}>{error}</Text>}
@@ -120,6 +126,7 @@ export default function SettingsScreen(_props: Props) {
                   setError(null);
                   setInput('');
                 }}
+                disabled={saving}
                 style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
                 accessibilityRole="button"
               >
@@ -127,10 +134,14 @@ export default function SettingsScreen(_props: Props) {
               </Pressable>
               <Pressable
                 onPress={onSave}
-                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                disabled={saving}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  (pressed || saving) && styles.pressed,
+                ]}
                 accessibilityRole="button"
               >
-                <Text style={styles.primaryBtnText}>Save</Text>
+                <Text style={styles.primaryBtnText}>{saving ? 'Checking…' : 'Save'}</Text>
               </Pressable>
             </View>
           </View>

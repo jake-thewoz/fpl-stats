@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../components/Text';
-import { isValidFplTeamId, setFplTeamId, setOnboardingSeen } from '../storage/user';
+import { checkTeamId } from '../api/checkTeamId';
+import { setFplTeamId, setOnboardingSeen } from '../storage/user';
 import { APP_NAME } from '../config';
 import type { OnboardingScreenProps } from '../navigation/types';
 import {
@@ -34,15 +35,16 @@ export default function OnboardingScreen({ navigation }: Props) {
   const [saving, setSaving] = useState(false);
 
   async function onSave() {
-    const trimmed = input.trim();
-    if (!isValidFplTeamId(trimmed)) {
-      setError('Enter a positive number — your FPL team ID.');
-      return;
-    }
     setError(null);
     setSaving(true);
+    const check = await checkTeamId(input);
+    if (check.status === 'invalid') {
+      setSaving(false);
+      setError(check.message);
+      return;
+    }
     try {
-      await setFplTeamId(trimmed);
+      await setFplTeamId(String(check.entry.id));
       await setOnboardingSeen();
       navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
     } catch {
@@ -89,6 +91,7 @@ export default function OnboardingScreen({ navigation }: Props) {
         keyboardType="number-pad"
         autoFocus
         autoCorrect={false}
+        editable={!saving}
         accessibilityLabel="FPL team ID"
       />
       {error && <Text style={styles.error}>{error}</Text>}
@@ -102,7 +105,7 @@ export default function OnboardingScreen({ navigation }: Props) {
         ]}
         accessibilityRole="button"
       >
-        <Text style={styles.primaryBtnText}>{saving ? 'Saving…' : 'Continue'}</Text>
+        <Text style={styles.primaryBtnText}>{saving ? 'Checking…' : 'Continue'}</Text>
       </Pressable>
 
       <Pressable
