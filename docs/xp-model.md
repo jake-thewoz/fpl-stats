@@ -106,13 +106,31 @@ v2.3 they had their own factor with the sign reversed (#226).
 attacking components (stronger opp = less output), positive for defensive
 ones (stronger opp = more saves / defcon work / conceded).
 
-`FixtureContext` also takes two optional per-match multipliers, unused in
-production so far: `concede_multiplier` replaces the factor for clean
-sheets and goals conceded, and `attack_multiplier` replaces it for goals
-and assists. The offline replay fills them from bookmaker odds
+`FixtureContext` also takes two optional per-match multipliers:
+`concede_multiplier` replaces the factor for clean sheets and goals
+conceded, and `attack_multiplier` replaces it for goals and assists. Since
+v2.4 production fills both from our own club ratings, below. The offline
+replay can also fill them from bookmaker odds
 (`--strength odds_defence`), which improved accuracy in every archive
-season (#255, `docs/odds-vs-fpl-difficulty.md`), or from our own club
-ratings (`--strength ratings`, #226).
+season (#255, `docs/odds-vs-fpl-difficulty.md`).
+
+### Club ratings
+
+`team_ratings.py` gives every club an attack rating (goals it scores
+against an average defence) and a defence rating (goals it concedes to an
+average attack, lower is better). A match's expected goals are league
+goals for that venue × one side's attack × the other's defence.
+
+- **Inputs:** 70% xG and 30% goals, this season's from the cache and the
+  last two seasons' from the bundled `past_results.json`.
+- **Weighting:** a match counts half as much after 240 days, and earlier
+  seasons count less again. Promoted clubs start weaker.
+- **When:** `analyze_player_xp_v2` works them out on every run, in about
+  0.01 s. Nothing is stored.
+- **Not covered:** saves, bonus and defcon still use FPL's difficulty.
+
+They rank players who start better than FPL's difficulty as shown at the
+time: `backend/scripts/backtest_results/ratings-in-xp-2026-12-30.md`.
 
 ### Defcon threshold
 

@@ -17,14 +17,20 @@ after ``as_of``, so a past gameweek can be rated as it stood at the time.
 """
 from __future__ import annotations
 
-import math
+import json
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
-from typing import Iterable
+from pathlib import Path
+from typing import Hashable, Iterable
 
-from schemas import Fixture
-from season_data import SeasonData
+from schemas import Fixture, PlayerHistoryRow
+
+# What a club is called here: FPL's permanent club ``code``. Its team ids
+# change every season and its names now and then (Ipswich, Ipswich Town).
+Club = Hashable
+
+PAST_RESULTS_FILE = Path(__file__).parent / "past_results.json"
 
 DAYS_BETWEEN_SEASONS = 90
 # Matches weighing less than this can't move a rating, so they are skipped.
@@ -34,17 +40,16 @@ MIN_MATCH_WEIGHT = 0.01
 SOLVER_ROUNDS = 8
 # The archive writes 0 for every player when it has no xG for a match.
 MIN_MATCH_XG = 0.05
-MIN_EXPECTED_GOALS = 0.05
 
 
 @dataclass(frozen=True)
 class PlayedMatch:
-    """A finished match. Clubs are names: FPL's team ids change every season."""
+    """A finished match."""
 
     season: str
     day: date
-    home: str
-    away: str
+    home: Club
+    away: Club
     home_goals: int
     away_goals: int
     home_xg: float | None = None
@@ -73,21 +78,37 @@ DEFAULT_SETTINGS = RatingSettings()
 class TeamRatings:
     league_home_goals: float
     league_away_goals: float
-    attack: dict[str, float]
-    defence: dict[str, float]
+    attack: dict[Club, float]
+    defence: dict[Club, float]
 
-    def expected_goals(self, home: str, away: str) -> tuple[float, float]:
+    def expected_goals(self, home: Club, away: Club) -> tuple[float, float]:
         """(home goals, away goals). Raises ``KeyError`` for an unrated club."""
         return (
             self.league_home_goals * self.attack[home] * self.defence[away],
             self.league_away_goals * self.attack[away] * self.defence[home],
         )
 
+    @property
+    def league_goals(self) -> float:
+        """What an average side scores, and concedes, in a match."""
+        return (self.league_home_goals + self.league_away_goals) / 2
+
+    def attack_multiplier(self, club: Club, opponent: Club, *, at_home: bool) -> float:
+        """``club``'s expected goals in this match over its usual."""
+        venue_goals = self.league_home_goals if at_home else self.league_away_goals
+        return venue_goals * self.defence[opponent] / self.league_goals
+
+    def concede_multiplier(self, club: Club, opponent: Club, *, at_home: bool) -> float:
+        """Goals ``club`` is expected to concede in this match over what an
+        average club concedes. Includes ``club``'s own defence."""
+        venue_goals = self.league_away_goals if at_home else self.league_home_goals
+        return venue_goals * self.attack[opponent] * self.defence[club] / self.league_goals
+
 
 @dataclass(frozen=True)
 class _WeightedMatch:
-    home: str
-    away: str
+    home: Club
+    away: Club
     home_goals: float
     away_goals: float
     weight: float
@@ -97,7 +118,7 @@ def rate_teams(
     matches: Iterable[PlayedMatch],
     *,
     season: str,
-    clubs: Iterable[str],
+    clubs: Iterable[Club],
     as_of: date,
     settings: RatingSettings = DEFAULT_SETTINGS,
 ) -> TeamRatings:
@@ -118,8 +139,8 @@ def rate_teams(
 
     attack, defence = dict(start_attack), dict(start_defence)
     for _ in range(SOLVER_ROUNDS):
-        scored: dict[str, float] = defaultdict(float)
-        expected: dict[str, float] = defaultdict(float)
+        scored: dict[Club, float] = defaultdict(float)
+        expected: dict[Club, float] = defaultdict(float)
         for m in weighted:
             scored[m.home] += m.weight * m.home_goals
             expected[m.home] += m.weight * league_home * defence[m.away]
@@ -127,7 +148,7 @@ def rate_teams(
             expected[m.away] += m.weight * league_away * defence[m.home]
         attack = _shrunk(scored, expected, start_attack, settings.prior_goals)
 
-        conceded: dict[str, float] = defaultdict(float)
+        conceded: dict[Club, float] = defaultdict(float)
         expected = defaultdict(float)
         for m in weighted:
             conceded[m.home] += m.weight * m.away_goals
@@ -144,8 +165,8 @@ def rate_teams(
     )
 
 
-def _shrunk(actual: dict[str, float], expected: dict[str, float],
-            start: dict[str, float], prior_goals: float) -> dict[str, float]:
+def _shrunk(actual: dict[Club, float], expected: dict[Club, float],
+            start: dict[Club, float], prior_goals: float) -> dict[Club, float]:
     return {
         club: (actual.get(club, 0.0) + prior_goals * start[club])
         / (expected.get(club, 0.0) + prior_goals)
@@ -153,7 +174,7 @@ def _shrunk(actual: dict[str, float], expected: dict[str, float],
     }
 
 
-def _newcomers(clubs: set[str], matches: list[PlayedMatch], season: str) -> set[str]:
+def _newcomers(clubs: set[Club], matches: list[PlayedMatch], season: str) -> set[Club]:
     """Clubs that weren't in the league last season. Nobody, when there are
     no matches from last season to tell."""
     last_season = {
@@ -194,7 +215,7 @@ def _seasons_between(earlier: str, later: str) -> int:
 def played_matches(
     season: str,
     fixtures: Iterable[Fixture],
-    club_by_team_id: dict[int, str],
+    club_by_team_id: dict[int, Club],
     xg_by_fixture: dict[int, tuple[float, float]] | None = None,
 ) -> list[PlayedMatch]:
     """The finished matches among ``fixtures``, oldest first."""
@@ -213,12 +234,12 @@ def played_matches(
     return sorted(matches, key=lambda match: match.day)
 
 
-def match_xg(season: SeasonData) -> dict[int, tuple[float, float]]:
-    """fixture id -> (home xG, away xG), summed over the players. Matches the
-    archive has no xG for are left out."""
+def match_xg(rows: Iterable[PlayerHistoryRow]) -> dict[int, tuple[float, float]]:
+    """fixture id -> (home xG, away xG), summed over the players. Matches
+    with no xG are left out."""
     home: dict[int, float] = defaultdict(float)
     away: dict[int, float] = defaultdict(float)
-    for row in season.rows:
+    for row in rows:
         side = home if row.was_home else away
         side[row.fixture] += float(row.expected_goals or 0)
     return {
@@ -232,9 +253,21 @@ def kickoff_day(fixture: Fixture) -> date:
     return date.fromisoformat(fixture.kickoff_time[:len("YYYY-MM-DD")])
 
 
-def goal_deviance(expected: float, goals: int) -> float:
-    """Poisson deviance: how badly ``expected`` predicted ``goals``. Lower
-    is better, 0 is perfect."""
-    expected = max(expected, MIN_EXPECTED_GOALS)
-    log_term = goals * math.log(goals / expected) if goals else 0.0
-    return 2 * (log_term - (goals - expected))
+def season_name(fixtures: Iterable[Fixture]) -> str:
+    """``"2026-27"`` style name, from the year of the earliest kickoff."""
+    kickoffs = [fixture.kickoff_time for fixture in fixtures if fixture.kickoff_time]
+    if not kickoffs:
+        raise ValueError("No fixture has a kickoff time, so the season can't be named.")
+    start_year = int(min(kickoffs)[:len("YYYY")])
+    return f"{start_year}-{(start_year + 1) % 100:02d}"
+
+
+def load_past_results(path: Path = PAST_RESULTS_FILE) -> list[PlayedMatch]:
+    """The bundled results of the last finished seasons, which the live
+    cache doesn't hold. Written by ``scripts/export_past_results.py``."""
+    data = json.loads(path.read_text())
+    return [
+        PlayedMatch(season, date.fromisoformat(day), *rest)
+        for season, matches in data["matches_by_season"].items()
+        for day, *rest in matches
+    ]

@@ -14,10 +14,11 @@ Pipeline
    ``fpl#player_history#*`` (the per-fixture rows landed by Phase 0).
 3. Find the upcoming gameweek (``upcoming_gameweek`` from ``xp_compute``).
 4. Group history rows by player and team for O(1) feature lookups.
-5. Per team: compute team_xgc once via Phase 2's ``compute_team_xgc_at_gw``
-   (cached for re-use across that team's players).
+5. Per team: compute team_xgc once via Phase 2's ``compute_team_xgc_at_gw``,
+   and rate every club's attack and defence (``team_ratings``).
 6. Per player: compute per-90 rates (Phase 2), build fixture contexts
-   from this GW's fixtures (FPL difficulty → opp_strength), call
+   from this GW's fixtures (club ratings, plus FPL difficulty for saves,
+   bonus and defensive contributions), call
    ``xp_v2.xp_for_gameweek``, write a row to DDB.
 
 Output row
@@ -56,12 +57,15 @@ import boto3
 from boto3.dynamodb.conditions import Attr
 
 from compute import (
+    LeagueRatings,
     build_fixture_context,
     opponent_team_id,
     player_difficulty,
+    rate_league,
 )
 from ddb_prune import prune_partition, sort_keys_in_partition
 from match_window import get_match_window
+from team_ratings import load_past_results
 from schemas import SCHEMA_VERSION, Bootstrap, Fixture, PlayerHistoryRow, utc_now
 from minutes_drift import minutes_drift
 from xp_compute import (
@@ -94,7 +98,7 @@ log.setLevel(logging.INFO)
 # so consumers can correlate predictions with the model that produced
 # them. After Phase 3 fits a new coefficient set, that PR should bump
 # this string (e.g. "v2.0-fit-2026-04-28").
-MODEL_VERSION = "v2.3-clean-sheet-sign"
+MODEL_VERSION = "v2.4-club-ratings"
 PLAYER_XP_PK = "analytics#player_xp_v2"
 
 # Number of upcoming GWs to pre-compute horizon predictions for. Mirrors
@@ -260,10 +264,25 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         if team_id is not None:
             rows_by_team[team_id].append(row)
 
-    # Compute team_xgc once per team — re-used across that team's
-    # players. About 20 unique teams vs ~700 players, so this caching
-    # avoids ~680 redundant computations per run.
-    team_xgc_cache: dict[int, float] = {}
+    # Once per team, not once per player. Every team is needed up front:
+    # the club ratings are scaled by the league's mean.
+    team_xgc_by_team = {
+        team.id: compute_team_xgc_at_gw(
+            team_history_rows=rows_by_team[team.id],
+            as_of_gw=gw,
+            priors=priors,
+            window=feature_window,
+        )
+        for team in bootstrap.teams
+    }
+    league = LeagueRatings(
+        ratings=rate_league(
+            teams=bootstrap.teams, fixtures=fixtures, history_rows=history_rows,
+            past_results=load_past_results(), today=now.date(),
+        ),
+        code_by_team_id={team.id: team.code for team in bootstrap.teams},
+        team_xgc_by_team_id=team_xgc_by_team,
+    )
 
     computed_at = now.isoformat()
     written = 0
@@ -286,14 +305,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 skipped_blank += 1
                 continue
 
-            if player.team not in team_xgc_cache:
-                team_xgc_cache[player.team] = compute_team_xgc_at_gw(
-                    team_history_rows=rows_by_team[player.team],
-                    as_of_gw=gw,
-                    priors=priors,
-                    window=feature_window,
-                )
-            team_xgc = team_xgc_cache[player.team]
+            team_xgc = team_xgc_by_team[player.team]
 
             rates = compute_rates_at_gw(
                 history=rows_by_player[player.id],
@@ -314,7 +326,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                     fixtures, player.team, h_gw,
                 )
                 fixtures_by_gw[h_gw] = [
-                    build_fixture_context(fx, player.team)
+                    build_fixture_context(fx, player.team, league)
                     for fx in team_fixtures
                 ]
 

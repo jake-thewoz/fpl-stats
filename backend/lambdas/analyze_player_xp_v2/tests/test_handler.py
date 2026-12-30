@@ -8,7 +8,7 @@ fpl#player_history#*) and the per-component output schema.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
@@ -18,6 +18,7 @@ os.environ.setdefault("CACHE_TABLE_NAME", "test-cache-table")
 
 import handler  # noqa: E402
 from handler import lambda_handler  # noqa: E402
+from team_ratings import PlayedMatch  # noqa: E402
 
 
 # Pin the clock before every deadline in the hand-built bootstrap, so
@@ -41,6 +42,7 @@ BOOTSTRAP_DATA = {
     "teams": [
         {"id": 1, "name": "Arsenal", "short_name": "ARS", "code": 3},
         {"id": 2, "name": "Chelsea", "short_name": "CHE", "code": 8},
+        {"id": 99, "name": "Everton", "short_name": "EVE", "code": 11},
     ],
     "positions": [
         {"id": 3, "singular_name": "Midfielder", "singular_name_short": "MID"},
@@ -762,3 +764,34 @@ def test_ruled_out_regular_gets_no_such_benefit(mock_table) -> None:
     writer.put_item.reset_mock()
     doubtful = _horizon_xp_after_absence(mock_table, chance=75)
     assert ruled_out[-1] < doubtful[-1]
+
+
+# ---------------------------------------------------------------------------
+# Club ratings (#166)
+# ---------------------------------------------------------------------------
+
+
+def _clean_sheet_xp_with_past_results(writer, matches) -> dict[int, float]:
+    with patch("handler.load_past_results", return_value=matches):
+        lambda_handler({}, None)
+    return {player_id: float(item["components"]["cs_xp"])
+            for player_id, item in _items_by_player(writer).items()}
+
+
+def test_club_ratings_drive_clean_sheets(mock_table) -> None:
+    """Same players and FPL difficulty: only the bundled results differ, so
+    only the ratings can move the clean-sheet points."""
+    _, writer = mock_table
+    chelsea, everton, leeds = 8, 11, 2
+
+    def season(chelsea_goals: int) -> list[PlayedMatch]:
+        # Home and away alike, or Chelsea's goals would pass for home advantage.
+        results = [(chelsea, everton, chelsea_goals, 1), (everton, chelsea, 1, chelsea_goals),
+                   (leeds, everton, 1, 1), (everton, leeds, 1, 1)]
+        return [PlayedMatch("2024-25", date(2025, 4, day), *result)
+                for day in range(1, 11) for result in results]
+
+    against_weak = _clean_sheet_xp_with_past_results(writer, season(0))
+    writer.reset_mock()
+    against_strong = _clean_sheet_xp_with_past_results(writer, season(4))
+    assert against_strong[101] < against_weak[101]

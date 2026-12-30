@@ -26,10 +26,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import season_archive as archive  # noqa: E402
 from fit import spearman  # noqa: E402
+from goal_forecasts import goal_deviance  # noqa: E402
 from odds import expected_goals_by_team_ids, parse_odds_csv  # noqa: E402
 from season_data import parse_fixtures  # noqa: E402
 from team_ratings import (  # noqa: E402
-    DEFAULT_SETTINGS, PlayedMatch, RatingSettings, goal_deviance, kickoff_day, rate_teams,
+    DEFAULT_SETTINGS, PlayedMatch, RatingSettings, kickoff_day, rate_teams,
 )
 
 SEASONS = archive.ARCHIVE_SEASONS
@@ -53,8 +54,8 @@ class Match:
     season: str
     gameweek: int
     fixture_id: int
-    home: str
-    away: str
+    home: int
+    away: int
     goals: tuple[int, int]
     difficulty: tuple[int, int]
 
@@ -65,7 +66,7 @@ class Match:
 
 @cache
 def load_matches(season: str) -> tuple[list[Match], dict[int, date]]:
-    clubs = {team_id: club for club, team_id in archive.load_team_ids(season).items()}
+    clubs = archive.load_club_codes(season)
     matches, first_day = [], {}
     for f in parse_fixtures(archive._cached_archive_file(season, archive.FIXTURES_PATH)):
         if f.event is None or f.team_h_score is None:
@@ -182,6 +183,7 @@ def main() -> None:
     for season in SEASONS:
         others = [s for s in SEASONS if s != season]
         ids = archive.load_team_ids(season)
+        id_by_code = {code: team_id for team_id, code in archive.load_club_codes(season).items()}
         odds = expected_goals_by_team_ids(
             parse_odds_csv(archive.load_odds_csv(season), closing=False), ids)
         sources["FPL difficulty, final (hindsight)"] |= difficulty_forecasts(
@@ -193,7 +195,7 @@ def main() -> None:
         early = ahead[chosen[season]]
         sources[f"our ratings, {WEEKS_AHEAD} gameweeks ahead"] |= {
             m.key: early[m.key] for m in scored[season]}
-        sources["bookmaker odds"] |= {m.key: odds[ids[m.home], ids[m.away]] for m in scored[season]}
+        sources["bookmaker odds"] |= {m.key: odds[id_by_code[m.home], id_by_code[m.away]] for m in scored[season]}
 
     everything = [m for s in SEASONS for m in scored[s]]
     ours_all = deviances(everything, sources["our ratings"])

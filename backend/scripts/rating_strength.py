@@ -18,6 +18,7 @@ from schemas import Fixture
 from season_data import SeasonData
 from team_ratings import (
     DEFAULT_SETTINGS,
+    Club,
     PlayedMatch,
     RatingSettings,
     TeamRatings,
@@ -76,7 +77,7 @@ class RatingsStrength:
     """
 
     played: Sequence[PlayedMatch]
-    club_by_team_id: dict[int, str]
+    club_by_team_id: dict[int, Club]
     first_day: dict[int, date]
     other_components: FixtureStrength
     concede_vs_league: bool = True
@@ -99,14 +100,12 @@ class RatingsStrength:
     def goal_multipliers(self, season: SeasonData, fixture: Fixture, for_home_team: bool,
                          as_of_gw: int | None = None) -> GoalMultipliers | None:
         ratings = self.ratings(season.season, as_of_gw or fixture.event)
-        home_goals, away_goals = ratings.expected_goals(
-            self.club_by_team_id[fixture.team_h], self.club_by_team_id[fixture.team_a])
-        scored, conceded = (home_goals, away_goals) if for_home_team else (away_goals, home_goals)
-        club = self.club_by_team_id[fixture.team_h if for_home_team else fixture.team_a]
-        league = (ratings.league_home_goals + ratings.league_away_goals) / 2
-        own_defence = 1.0 if self.concede_vs_league else ratings.defence[club]
+        own_id, opponent_id = ((fixture.team_h, fixture.team_a) if for_home_team
+                               else (fixture.team_a, fixture.team_h))
+        club, opponent = self.club_by_team_id[own_id], self.club_by_team_id[opponent_id]
+        concede = ratings.concede_multiplier(club, opponent, at_home=for_home_team)
         return GoalMultipliers(
-            concede=conceded / (league * own_defence),
-            attack=scored / (league * ratings.attack[club]),
+            concede=concede if self.concede_vs_league else concede / ratings.defence[club],
+            attack=ratings.attack_multiplier(club, opponent, at_home=for_home_team),
             concede_vs_league=self.concede_vs_league,
         )
