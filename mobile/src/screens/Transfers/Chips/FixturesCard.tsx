@@ -8,6 +8,9 @@ import {
 import { mixHex, useTheme, useThemedStyles } from '../../../theme';
 import { CALENDAR_COLUMNS, FIXTURE_TINT, chunk, makeStyles } from './styles';
 
+/** Players named per likely week; the rest are only counted. */
+const LIKELY_NAMES_SHOWN = 5;
+
 /**
  * The squad's fixtures in every gameweek left (#307): one tile a week
  * with its fixture count, mint where the squad doubles, coral where it
@@ -95,7 +98,7 @@ export function FixturesCard({
       )}
       {likely.length > 0 ? (
         <View style={styles.fixtureList}>
-          <Text style={styles.fixtureRowWeek}>Likely, not announced</Text>
+          <Text style={styles.fixtureListTitle}>Likely, not announced</Text>
           {likely.map((week) => (
             <View key={week.gameweek} style={styles.fixtureRow}>
               <Text style={styles.fixtureRowWeek}>GW{week.gameweek}</Text>
@@ -104,8 +107,12 @@ export function FixturesCard({
                   About {Math.round(week.expected)} blank:{' '}
                   <Text style={styles.fixtureNames}>
                     {week.players
+                      .slice(0, LIKELY_NAMES_SHOWN)
                       .map(({ name, chance }) => `${name} ${Math.round(chance * 100)}%`)
                       .join(', ')}
+                    {week.players.length > LIKELY_NAMES_SHOWN
+                      ? ` and ${week.players.length - LIKELY_NAMES_SHOWN} more`
+                      : ''}
                   </Text>
                 </Text>
                 <Text style={styles.muted}>{week.cause}</Text>
