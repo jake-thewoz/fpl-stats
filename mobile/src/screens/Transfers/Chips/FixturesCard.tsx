@@ -2,7 +2,8 @@ import { View } from 'react-native';
 import { Text } from '../../../components/Text';
 import {
   type GameweekFixtureCount,
-  type LikelyBlanks,
+  type LikelyWeek,
+  formatGameweeks,
   unusualGameweeks,
 } from '../../../chips/fixtureCounts';
 import { mixHex, useTheme, useThemedStyles } from '../../../theme';
@@ -14,7 +15,7 @@ const LIKELY_NAMES_SHOWN = 5;
 /**
  * The squad's fixtures in every gameweek left (#307): one tile a week
  * with its fixture count, mint where the squad doubles, coral where it
- * blanks, then who. Blanks the cups are likely to cause (#312) follow
+ * blanks, then who. Weeks the cups are likely to change (#312) follow
  * separately, as they're predictions. The long-range bench boost and
  * free hit signal.
  */
@@ -24,7 +25,7 @@ export function FixturesCard({
   squadSize,
 }: {
   counts: readonly GameweekFixtureCount[];
-  likely: readonly LikelyBlanks[];
+  likely: readonly LikelyWeek[];
   squadSize: number;
 }) {
   const styles = useThemedStyles(makeStyles);
@@ -100,11 +101,15 @@ export function FixturesCard({
         <View style={styles.fixtureList}>
           <Text style={styles.fixtureListTitle}>Likely, not announced</Text>
           {likely.map((week) => (
-            <View key={week.gameweek} style={styles.fixtureRow}>
+            <View key={`${week.gameweek}-${week.cause}`} style={styles.fixtureRow}>
               <Text style={styles.fixtureRowWeek}>GW{week.gameweek}</Text>
               <View style={styles.fixtureRowBody}>
-                <Text style={styles.fixtureBlank}>
-                  About {Math.round(week.expected)} blank:{' '}
+                <Text
+                  style={
+                    week.kind === 'double' ? styles.fixtureDouble : styles.fixtureBlank
+                  }
+                >
+                  About {Math.round(week.expected)} {week.kind}:{' '}
                   <Text style={styles.fixtureNames}>
                     {week.players
                       .slice(0, LIKELY_NAMES_SHOWN)
@@ -115,12 +120,18 @@ export function FixturesCard({
                       : ''}
                   </Text>
                 </Text>
-                <Text style={styles.muted}>{week.cause}</Text>
+                <Text style={styles.muted}>
+                  {week.cause}
+                  {week.replayGameweeks.length > 0
+                    ? `. Replayed as a double in ${formatGameweeks(week.replayGameweeks)}`
+                    : ''}
+                </Text>
               </View>
             </View>
           ))}
           <Text style={styles.muted}>
-            Each lost match is replayed in another week, usually as a double.
+            Our estimate from the cup draws. Doubles are less certain than blanks: they
+            assume matches move as they did in recent seasons.
           </Text>
         </View>
       ) : null}

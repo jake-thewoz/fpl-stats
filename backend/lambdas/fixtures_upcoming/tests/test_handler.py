@@ -246,6 +246,7 @@ def _cup_item(cup: str, gameweek: int | None, *, schema_version: int = SCHEMA_VE
         "data": {
             "cup": cup, "stage": "final",
             "gameweek": None if gameweek is None else Decimal(gameweek),
+            "replay_gameweeks": [Decimal(2), Decimal(5)],
             "clubs": [{"team_id": Decimal(ARSENAL), "probability": Decimal("0.625")}],
         },
     }
@@ -256,6 +257,8 @@ def test_cup_blanks_name_the_club_and_its_chance(mock_table) -> None:
 
     assert _body(mock_table, [])["cup_blanks"] == [{
         "cup": "EFL Cup", "stage": "final", "gameweek": 4,
+        # GW2's deadline has passed, so nothing can move there any more.
+        "replay_gameweeks": [5],
         "clubs": [{"short_name": "ARS", "probability": 0.625}],
     }]
 
@@ -268,3 +271,11 @@ def test_cup_blanks_outside_the_window_or_out_of_date_are_left_out(mock_table) -
     ]}
 
     assert _body(mock_table, [])["cup_blanks"] == []
+
+
+def test_cup_blanks_stored_before_replay_weeks_still_serve(mock_table) -> None:
+    item = _cup_item("EFL Cup", 4)
+    del item["data"]["replay_gameweeks"]
+    mock_table.query.return_value = {"Items": [item]}
+
+    assert _body(mock_table, [])["cup_blanks"][0]["replay_gameweeks"] == []

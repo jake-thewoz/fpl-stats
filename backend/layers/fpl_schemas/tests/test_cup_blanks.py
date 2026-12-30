@@ -10,12 +10,13 @@ from cup_blanks import (
     advance_probability,
     blank_probabilities,
     clashing_gameweek,
+    gameweek_on,
     latest_drawn_round,
     rating_by_club,
     simulate_participants,
 )
 from cup_ties import CupClub, CupTie
-from schemas import Fixture
+from schemas import Fixture, Gameweek
 
 A, B, C, D = (CupClub(name, 1) for name in "ABCD")
 IDS = {A: 1, B: 2, C: 3, D: 4}
@@ -90,3 +91,14 @@ def test_clashing_gameweek_needs_the_same_weekend() -> None:
 
 def test_rating_is_goal_difference_pulled_toward_average() -> None:
     assert rating_by_club([_fixture(1, 2, score=(7, 0)), _fixture(3, 4)]) == {1: 1.0, 2: -1.0}
+
+
+def test_gameweek_on_runs_to_the_next_deadline() -> None:
+    gameweeks = [
+        Gameweek(id=gw, name="", deadline_time=f"2027-04-{day}T11:00:00Z",
+                 is_current=False, is_next=False, finished=False)
+        for gw, day in ((32, 17), (33, 24))
+    ]
+    assert gameweek_on(gameweeks, date(2027, 4, 21)) == 32
+    assert gameweek_on(gameweeks, date(2027, 4, 24)) == 33
+    assert gameweek_on(gameweeks, date(2027, 4, 1)) is None

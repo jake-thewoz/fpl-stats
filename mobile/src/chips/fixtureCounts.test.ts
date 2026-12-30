@@ -1,5 +1,10 @@
 import type { FixturesUpcomingResponse } from '../api/fixturesUpcoming';
-import { squadFixtureCounts, squadLikelyBlanks, unusualGameweeks } from './fixtureCounts';
+import {
+  formatGameweeks,
+  squadFixtureCounts,
+  squadLikelyWeeks,
+  unusualGameweeks,
+} from './fixtureCounts';
 
 const match = { opponent: 'X', is_home: true, difficulty: 3, kickoff_time: null };
 
@@ -46,33 +51,65 @@ describe('squadFixtureCounts', () => {
   });
 });
 
-describe('squadLikelyBlanks', () => {
-  const withCup = (clubs: { short_name: string; probability: number }[]) => ({
+describe('squadLikelyWeeks', () => {
+  const withCup = (
+    clubs: { short_name: string; probability: number }[],
+    replay_gameweeks?: number[],
+  ) => ({
     ...fixtures,
-    cup_blanks: [{ cup: 'EFL Cup', stage: 'final', gameweek: 22, clubs }],
+    cup_blanks: [
+      { cup: 'FA Cup', stage: 'semi-finals', gameweek: 22, clubs, replay_gameweeks },
+    ],
   });
+  const liverpool = [{ short_name: 'LIV', probability: 0.7 }];
 
   it('names the players at risk, likeliest first, and counts everyone', () => {
-    const [week] = squadLikelyBlanks(
+    const [week] = squadLikelyWeeks(
       squad,
       withCup([
         { short_name: 'CHE', probability: 0.3 },
-        { short_name: 'LIV', probability: 0.7 },
+        ...liverpool,
         { short_name: 'ARS', probability: 0.1 },
       ]),
     );
-    expect(week).toMatchObject({ gameweek: 22, cause: 'EFL Cup final' });
+    expect(week).toMatchObject({
+      gameweek: 22,
+      kind: 'blank',
+      cause: 'FA Cup semi-finals',
+    });
     expect(week.players.map((player) => player.name)).toEqual(['Salah', 'Palmer']);
     expect(week.expected).toBeCloseTo(1.2);
   });
 
+  it('adds a double for the same players when the replay week is clear', () => {
+    const weeks = squadLikelyWeeks(squad, withCup(liverpool, [21]));
+    expect(weeks).toMatchObject([
+      { gameweek: 21, kind: 'double', players: [{ name: 'Salah' }] },
+      { gameweek: 22, kind: 'blank', replayGameweeks: [] },
+    ]);
+  });
+
+  it('only lists the options when the replay week is open', () => {
+    const weeks = squadLikelyWeeks(squad, withCup(liverpool, [20, 21]));
+    expect(weeks).toMatchObject([{ kind: 'blank', replayGameweeks: [20, 21] }]);
+  });
+
   it('skips a weekend that barely touches the squad', () => {
     expect(
-      squadLikelyBlanks(squad, withCup([{ short_name: 'ARS', probability: 0.1 }])),
+      squadLikelyWeeks(squad, withCup([{ short_name: 'ARS', probability: 0.1 }], [21])),
     ).toEqual([]);
   });
 
   it('copes with a saved response from before the predictions', () => {
-    expect(squadLikelyBlanks(squad, fixtures)).toEqual([]);
+    expect(squadLikelyWeeks(squad, fixtures)).toEqual([]);
+  });
+});
+
+describe('formatGameweeks', () => {
+  it.each([
+    [[25], 'GW25'],
+    [[25, 32, 33, 34], 'GW25 or GW32–34'],
+  ])('writes %p as %p', (gameweeks, text) => {
+    expect(formatGameweeks(gameweeks)).toBe(text);
   });
 });

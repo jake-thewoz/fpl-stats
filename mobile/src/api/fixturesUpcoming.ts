@@ -26,6 +26,9 @@ export type CupBlanks = {
   gameweek: number;
   /** Clubs that may lose their match, with the chance (0-1) of it. */
   clubs: { short_name: string; probability: number }[];
+  /** Gameweeks the lost matches could move to, as doubles. One means a
+   *  clear pattern, several a guess. Missing from older responses. */
+  replay_gameweeks?: number[];
 };
 
 export type FixturesUpcomingResponse = {
