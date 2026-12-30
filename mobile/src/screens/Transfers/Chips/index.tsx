@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { EntryNotFoundError } from '../../../api/entry';
 import { chipOutlook } from '../../../chips/outlook';
 import { bestBets, nextGameweekAt, seasonCalendar } from '../../../chips/plan';
-import { squadFixtureCounts } from '../../../chips/fixtureCounts';
+import { squadFixtureCounts, squadLikelyBlanks } from '../../../chips/fixtureCounts';
 import { WILDCARD_HORIZON, wildcardOutlook } from '../../../chips/wildcard';
 import { availableChips, isWeeklyChip, type WeeklyChip } from '../../../chips/windowPlan';
 import { ErrorView } from '../../../components/ErrorView';
@@ -108,6 +108,11 @@ export function ChipsView({
     [data, seasonFixtures],
   );
 
+  const likelyBlanks = useMemo(
+    () => (data && seasonFixtures ? squadLikelyBlanks(data.squad, seasonFixtures) : []),
+    [data, seasonFixtures],
+  );
+
   const { state, refreshing, onRefresh, onRetry } = useQueryState(
     [...myTeamQuery.queries, xpQuery, poolQuery, chipsQuery],
     data,
@@ -186,7 +191,11 @@ export function ChipsView({
           stopEvent={plan.stopEvent}
         />
       ) : null}
-      <FixturesCard counts={fixtureCounts} squadSize={squad.length} />
+      <FixturesCard
+        counts={fixtureCounts}
+        likely={likelyBlanks}
+        squadSize={squad.length}
+      />
       <SeasonCard
         sets={sets}
         deadlinesLeft={plan?.deadlinesLeft ?? null}

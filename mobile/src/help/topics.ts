@@ -360,7 +360,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: 'Doubles & blanks',
             meaning:
-              'How many fixtures your 15 play in every gameweek left. Mint weeks have a double (a player plays twice), coral weeks a blank (a player has no game). FPL announces them as cup games push league matches around. Doubles suit a bench boost; a big blank is a free hit week.',
+              'How many fixtures your 15 play in every gameweek left. Mint weeks have a double (a player plays twice), coral weeks a blank (a player has no game). FPL announces them as cup games push league matches around. Doubles suit a bench boost; a big blank is a free hit week. "Likely" weeks are our own estimate from the cup draws: a club in the EFL Cup final or FA Cup semi-finals can’t play its league match that weekend, so its opponent blanks too.',
           },
           {
             term: 'Wildcard',

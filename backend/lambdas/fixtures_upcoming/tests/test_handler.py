@@ -107,6 +107,7 @@ def _fixtures_item(fixtures: list[dict], schema_version: int = SCHEMA_VERSION) -
 @pytest.fixture
 def mock_table():
     table = MagicMock()
+    table.query.return_value = {"Items": []}
     resource = MagicMock()
     resource.Table.return_value = table
     with patch.object(handler.boto3, "resource", return_value=resource):
@@ -237,3 +238,33 @@ def test_schema_mismatch_returns_503(mock_table):
 
     assert result["statusCode"] == 503
     assert json.loads(result["body"])["stored"] == stale_version
+
+
+def _cup_item(cup: str, gameweek: int | None, *, schema_version: int = SCHEMA_VERSION) -> dict:
+    return {
+        "pk": "cup#blanks", "sk": cup, "schema_version": Decimal(schema_version),
+        "data": {
+            "cup": cup, "stage": "final",
+            "gameweek": None if gameweek is None else Decimal(gameweek),
+            "clubs": [{"team_id": Decimal(ARSENAL), "probability": Decimal("0.625")}],
+        },
+    }
+
+
+def test_cup_blanks_name_the_club_and_its_chance(mock_table) -> None:
+    mock_table.query.return_value = {"Items": [_cup_item("EFL Cup", 4)]}
+
+    assert _body(mock_table, [])["cup_blanks"] == [{
+        "cup": "EFL Cup", "stage": "final", "gameweek": 4,
+        "clubs": [{"short_name": "ARS", "probability": 0.625}],
+    }]
+
+
+def test_cup_blanks_outside_the_window_or_out_of_date_are_left_out(mock_table) -> None:
+    mock_table.query.return_value = {"Items": [
+        _cup_item("Past", 2),
+        _cup_item("No clash", None),
+        _cup_item("Old schema", 4, schema_version=SCHEMA_VERSION + 1),
+    ]}
+
+    assert _body(mock_table, [])["cup_blanks"] == []

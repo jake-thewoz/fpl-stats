@@ -287,6 +287,11 @@ export const makeStyles = (colors: Colors) =>
       fontWeight: '700',
       color: colors.textPrimary,
     },
+    fixtureListTitle: {
+      fontSize: fontSize.sm2,
+      fontWeight: '700',
+      color: colors.textPrimary,
+    },
     fixtureRowBody: { flex: 1, gap: spacing.hairline },
     fixtureDouble: { fontSize: fontSize.sm2, fontWeight: '700', color: colors.goodText },
     fixtureBlank: { fontSize: fontSize.sm2, fontWeight: '700', color: colors.badText },

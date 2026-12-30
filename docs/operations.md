@@ -178,6 +178,7 @@ FPL renumbers **player ids and fixture ids** every August. In 2026 this went unn
 
 - [ ] Add promoted clubs to `mobile/src/components/clubVisuals.ts` (keyed by `short_name`).
 - [ ] If our own Elo ratings (#166) have shipped, add promoted clubs to its mapping too.
+- [ ] Update `CUP_CLASHES` in `backend/lambdas/ingest_cups/handler.py`: the new season's Wikipedia article names and the EFL Cup final and FA Cup semi-final dates. Until then there are no predicted blanks.
 - [ ] Check FPL scoring rule changes (e.g. 25/26 added defensive contributions; 26/27 changed bonus scoring) and update the xP components if needed.
 - [ ] Check free-transfer rules in `analyze_transfer_suggestions` still match FPL's.
 

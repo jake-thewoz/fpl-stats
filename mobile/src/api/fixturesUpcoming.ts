@@ -18,11 +18,23 @@ export type ClubUpcomingFixtures = {
   fixtures: ClubFixture[][];
 };
 
+/** Blanks a cup weekend is likely to cause, before FPL announces them. */
+export type CupBlanks = {
+  cup: string;
+  /** The cup round that clashes, e.g. 'semi-finals'. */
+  stage: string;
+  gameweek: number;
+  /** Clubs that may lose their match, with the chance (0-1) of it. */
+  clubs: { short_name: string; probability: number }[];
+};
+
 export type FixturesUpcomingResponse = {
   schema_version: number;
   /** The next gameweeks whose deadline is still ahead, ascending. */
   gameweeks: number[];
   teams: ClubUpcomingFixtures[];
+  /** Missing from responses saved before #312. */
+  cup_blanks?: CupBlanks[];
 };
 
 /** Every gameweek left in the season; the server caps any count at 38. */
