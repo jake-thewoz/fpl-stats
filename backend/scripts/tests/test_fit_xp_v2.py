@@ -33,4 +33,4 @@ def test_restrict_fit_takes_only_selected_weights() -> None:
     assert restricted.cs_w[3] == before.cs_w[3]
     assert restricted.concede_w == after.concede_w
     assert restricted.goals_w == before.goals_w
-    assert restricted.opp_strength_w_cs == before.opp_strength_w_cs
+    assert restricted.opp_strength_w_concede == before.opp_strength_w_concede

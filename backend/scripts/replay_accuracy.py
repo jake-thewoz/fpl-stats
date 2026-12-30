@@ -34,6 +34,7 @@ from replay_accuracy_report import (  # noqa: E402
     DEFAULT_FIRST_SCORED_GAMEWEEK,
     render_accuracy_report,
     single_gameweek_rows,
+    starter_rows,
 )
 from odds import (  # noqa: E402
     OddsStrength,
@@ -43,11 +44,18 @@ from odds import (  # noqa: E402
     home_share_by_team_ids,
     parse_odds_csv,
 )
+from rating_strength import (  # noqa: E402
+    DatedDifficultyStrength,
+    RatingsStrength,
+    first_day_by_gameweek,
+)
 from replay_predictions import FixtureStrength, FplDifficultyStrength, NeutralStrength  # noqa: E402
 from season_archive import (  # noqa: E402
     ARCHIVE_SEASONS,
     load_archive_season,
+    load_difficulty_versions,
     load_odds_csv,
+    load_results_up_to,
     load_team_ids,
     previous_season,
 )
@@ -70,12 +78,18 @@ ODDS_ALL_WEEKS = "odds_all_weeks"
 ODDS_GOALS = "odds_goals"
 ODDS_GOALS_ALL_WEEKS = "odds_goals_all_weeks"
 ODDS_DEFENCE = "odds_defence"
-STRENGTH_NAMES = (NEUTRAL, FPL, ODDS, ODDS_CLOSING, ODDS_ALL_WEEKS, ODDS_GOALS,
+FPL_DATED = "fpl_dated"
+RATINGS = "ratings"
+RATINGS_OWN_DEFENCE = "ratings_own_defence"
+STRENGTH_NAMES = (NEUTRAL, FPL, FPL_DATED, RATINGS, RATINGS_OWN_DEFENCE, ODDS, ODDS_CLOSING, ODDS_ALL_WEEKS, ODDS_GOALS,
                   ODDS_GOALS_ALL_WEEKS, ODDS_DEFENCE)
 DEFAULT_STRENGTH = NEUTRAL
 STRENGTH_HELP = (
     f"Opponent strength source: {NEUTRAL} (everyone mid-table), {FPL} (FPL's 1-5 "
-    f"difficulty), {ODDS} (pre-match bookmaker odds for the next gameweek, FPL difficulty "
+    f"difficulty; for past seasons the end-of-season values, so hindsight), {FPL_DATED} (the "
+    f"difficulty FPL showed at the time), {RATINGS} (expected goals from our own club ratings, "
+    f"{FPL_DATED} for the rest), {RATINGS_OWN_DEFENCE} (the same, but the ratings only judge the "
+    f"opponent, not the player's own defence), {ODDS} (pre-match bookmaker odds for the next gameweek, FPL difficulty "
     f"after), {ODDS_CLOSING} (closing odds: an upper bound), {ODDS_ALL_WEEKS} (pre-match "
     f"odds for every week ahead: a leak, for comparison only), {ODDS_GOALS} (as {ODDS}, plus "
     "odds-implied expected goals for clean sheets, goals conceded and attack), "
@@ -125,6 +139,18 @@ def build_fixture_strength(name: str, season: str) -> FixtureStrength:
         return NeutralStrength()
     if name == FPL:
         return FplDifficultyStrength()
+    if name in (FPL_DATED, RATINGS, RATINGS_OWN_DEFENCE):
+        first_day = first_day_by_gameweek(load_archive_season(season).fixtures)
+        dated = DatedDifficultyStrength(load_difficulty_versions(season), first_day)
+        if name == FPL_DATED:
+            return dated
+        return RatingsStrength(
+            played=load_results_up_to(season),
+            club_by_team_id={team_id: club for club, team_id in load_team_ids(season).items()},
+            first_day=first_day,
+            other_components=dated,
+            concede_vs_league=name == RATINGS,
+        )
     matches = parse_odds_csv(load_odds_csv(season), closing=name == ODDS_CLOSING)
     earlier_matches = parse_odds_csv(load_odds_csv(previous_season(season)), closing=False)
     team_ids = load_team_ids(season)
@@ -173,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     run_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     report = render_accuracy_report(
         rows=rows, season=args.season, strength_name=args.strength, run_date=run_date,
+        starters=starter_rows(rows, season),
     )
     print(report)
 

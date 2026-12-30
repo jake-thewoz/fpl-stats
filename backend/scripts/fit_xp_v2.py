@@ -120,7 +120,6 @@ def write_coefficients_json(coefs: V2Coefficients, path: Path) -> None:
         "home_advantage": coefs.home_advantage,
         "opp_strength_w_goals":   coefs.opp_strength_w_goals,
         "opp_strength_w_assists": coefs.opp_strength_w_assists,
-        "opp_strength_w_cs":      coefs.opp_strength_w_cs,
         "opp_strength_w_concede": coefs.opp_strength_w_concede,
         "opp_strength_w_saves":   coefs.opp_strength_w_saves,
         "opp_strength_w_defcon":  coefs.opp_strength_w_defcon,

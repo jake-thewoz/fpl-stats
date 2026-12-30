@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +39,15 @@ ARCHIVE_BASE_URL = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-Le
 MERGED_GW_PATH = "gws/merged_gw.csv"
 TEAMS_PATH = "teams.csv"
 FIXTURES_PATH = "fixtures.csv"
+# The archive keeps only the latest difficulty in ``fixtures.csv``; what FPL
+# showed earlier in a season is in that file's git history.
+COMMITS_URL = ("https://api.github.com/repos/vaastav/Fantasy-Premier-League/commits"
+               "?path=data/{season}/fixtures.csv&per_page={per_page}&page={page}")
+VERSION_URL = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/{sha}/data/{season}/fixtures.csv"
+COMMITS_PER_PAGE = 100
+VERSIONS_CACHE_SUBDIR = "fixture_versions"
+DOWNLOAD_WORKERS = 6
+FIXTURES_PER_SEASON = 380
 SEASON_CACHE_DIR = _THIS_DIR / ".season_cache"
 DOWNLOAD_TIMEOUT_SECONDS = 60
 ARCHIVE_TEXT_ENCODING = "utf-8"
@@ -147,6 +159,56 @@ def load_played_matches(season: str) -> list[PlayedMatch]:
     fixtures = parse_fixtures(_cached_archive_file(season, FIXTURES_PATH))
     xg = match_xg(load_archive_season(season)) if season in ARCHIVE_SEASONS else None
     return played_matches(season, fixtures, club_by_team_id, xg)
+
+
+def load_results_up_to(season: str) -> list[PlayedMatch]:
+    """Every result from the season before the first archive season (goals
+    only) to the end of ``season``, for ``team_ratings``."""
+    seasons = [previous_season(ARCHIVE_SEASONS[0]), *ARCHIVE_SEASONS]
+    return [match for past in seasons[:seasons.index(season) + 1]
+            for match in load_played_matches(past)]
+
+
+def load_difficulty_versions(season: str) -> dict[date, dict[int, tuple[int, int]]]:
+    """day -> {fixture id: (home, away) FPL difficulty}, one entry for each
+    day the archive saved a full fixture list. Downloaded on first use."""
+    folder = SEASON_CACHE_DIR / season / VERSIONS_CACHE_SUBDIR
+    if not folder.exists():
+        text_by_day = _download_fixture_versions(season)
+        folder.mkdir(parents=True)
+        for day, body in text_by_day.items():
+            (folder / f"{day}.csv").write_bytes(body)
+    versions = {}
+    for path in sorted(folder.glob("*.csv")):
+        fixtures = parse_fixtures(path.read_text(encoding=ARCHIVE_TEXT_ENCODING))
+        if len(fixtures) == FIXTURES_PER_SEASON:
+            versions[date.fromisoformat(path.stem)] = {
+                f.id: (f.team_h_difficulty, f.team_a_difficulty) for f in fixtures}
+    return versions
+
+
+def _download_fixture_versions(season: str) -> dict[str, bytes]:
+    commits: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        batch = json.loads(_download(
+            COMMITS_URL.format(season=season, per_page=COMMITS_PER_PAGE, page=page)))
+        commits += batch
+        if len(batch) < COMMITS_PER_PAGE:
+            break
+        page += 1
+    # Newest first, so going backwards the day's last copy wins.
+    sha_by_day = {c["commit"]["committer"]["date"][:10]: c["sha"] for c in reversed(commits)}
+    with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:
+        bodies = pool.map(lambda sha: _download(VERSION_URL.format(sha=sha, season=season)),
+                          sha_by_day.values())
+        return dict(zip(sha_by_day, bodies))
+
+
+def _download(url: str) -> bytes:
+    log.info("Downloading %s", url)
+    with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
+        return response.read()
 
 
 def previous_season(season: str) -> str:

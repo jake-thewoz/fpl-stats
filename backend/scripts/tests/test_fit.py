@@ -48,7 +48,6 @@ def _coefs(**overrides) -> V2Coefficients:
         home_advantage=0.05,
         opp_strength_w_goals=-0.4,
         opp_strength_w_assists=-0.3,
-        opp_strength_w_cs=-0.6,
         opp_strength_w_concede=0.6,
         opp_strength_w_saves=0.5,
         opp_strength_w_defcon=0.3,

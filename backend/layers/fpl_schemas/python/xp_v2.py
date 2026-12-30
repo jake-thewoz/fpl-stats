@@ -217,7 +217,6 @@ class V2Coefficients:
     home_advantage: float
     opp_strength_w_goals: float
     opp_strength_w_assists: float
-    opp_strength_w_cs: float
     opp_strength_w_concede: float
     opp_strength_w_saves: float
     opp_strength_w_defcon: float
@@ -233,12 +232,14 @@ _COEFFICIENTS_FILE = Path(__file__).parent / "xp_v2_coefficients.json"
 _OPP_STRENGTH_FIELD: dict[str, str] = {
     "goals": "opp_strength_w_goals",
     "assists": "opp_strength_w_assists",
-    "cs": "opp_strength_w_cs",
     "concede": "opp_strength_w_concede",
     "saves": "opp_strength_w_saves",
     "defcon": "opp_strength_w_defcon",
     "bonus": "opp_strength_w_bonus",
 }
+# A team at home concedes less, so its keeper saves less and its players
+# make fewer defensive actions. Home advantage lowers these components.
+_LOWER_AT_HOME = frozenset({"concede", "saves", "defcon"})
 
 
 def load_default_coefficients() -> V2Coefficients:
@@ -269,7 +270,6 @@ def load_coefficients(path: Path) -> V2Coefficients:
         home_advantage=float(data["home_advantage"]),
         opp_strength_w_goals=float(data["opp_strength_w_goals"]),
         opp_strength_w_assists=float(data["opp_strength_w_assists"]),
-        opp_strength_w_cs=float(data["opp_strength_w_cs"]),
         opp_strength_w_concede=float(data["opp_strength_w_concede"]),
         opp_strength_w_saves=float(data["opp_strength_w_saves"]),
         opp_strength_w_defcon=float(data["opp_strength_w_defcon"]),
@@ -284,11 +284,13 @@ def _factor(component: str, fixture: FixtureContext, coefs: V2Coefficients) -> f
     factor = 1 + home_term + opp_w · (opp_strength − 0.5)
 
     where ``home_term = +home_advantage`` at home, ``−home_advantage``
-    away. Centering opp_strength at 0.5 means a mid-tier opponent leaves
+    away, and the other way round for ``_LOWER_AT_HOME``. Centering opp_strength at 0.5 means a mid-tier opponent leaves
     the factor at 1.0, so component math reads cleanly when fixture is
     "average".
     """
     home_term = coefs.home_advantage if fixture.home else -coefs.home_advantage
+    if component in _LOWER_AT_HOME:
+        home_term = -home_term
     opp_w = getattr(coefs, _OPP_STRENGTH_FIELD[component])
     return 1.0 + home_term + opp_w * (fixture.opponent_strength - 0.5)
 
@@ -299,11 +301,12 @@ def _attack_factor(component: str, fixture: FixtureContext, coefs: V2Coefficient
     return _factor(component, fixture, coefs)
 
 
-def _expected_conceded(component: str, rates: PerNinetyRates, fixture: FixtureContext,
+def _expected_conceded(rates: PerNinetyRates, fixture: FixtureContext,
                        coefs: V2Coefficients) -> float:
-    """Goals the player's team is expected to concede in this match."""
+    """Goals the player's team is expected to concede in this match. Clean
+    sheets and goals conceded share it, so they always move together."""
     factor = (fixture.concede_multiplier if fixture.concede_multiplier is not None
-              else _factor(component, fixture, coefs))
+              else _factor("concede", fixture, coefs))
     return max(0.0, rates.team_xgc_p90 * factor)
 
 
@@ -356,13 +359,13 @@ def _cs_xp(
     """Clean-sheet xP via Poisson P(0 conceded) ≈ exp(−team_xgc_p90 · factor).
 
     FWD short-circuits to 0 (no CS points awarded). For GK/DEF/MID, CS
-    pts = 4/4/1. The factor is signed so a stronger opponent reduces CS
-    probability below the team's intrinsic baseline.
+    pts = 4/4/1. A stronger opponent raises expected goals conceded, which
+    lowers the CS probability below the team's usual.
     """
     cs_pts = rules.clean_sheet_pts[position]
     if cs_pts == 0:
         return 0.0
-    p_cs = math.exp(-_expected_conceded("cs", rates, fixture, coefs))
+    p_cs = math.exp(-_expected_conceded(rates, fixture, coefs))
     return cs_pts * p60 * p_cs * coefs.cs_w[position]
 
 
@@ -378,7 +381,7 @@ def _concede_xp(
     """−1 per 2 conceded for GK/DEF (when ≥60 min played). Outfield others 0."""
     if position not in (GKP, DEF):
         return 0.0
-    expected_pairs = _expected_conceded("concede", rates, fixture, coefs) / rules.concede_per_penalty
+    expected_pairs = _expected_conceded(rates, fixture, coefs) / rules.concede_per_penalty
     return -1.0 * p60 * expected_pairs * coefs.concede_w[position]
 
 

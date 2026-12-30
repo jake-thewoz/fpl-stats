@@ -12,11 +12,9 @@ are cached under ``.season_cache/<season>/fixture_versions/``.
 """
 from __future__ import annotations
 
-import json
 import sys
-import urllib.request
 from collections import defaultdict
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import cache
@@ -43,11 +41,6 @@ GRID = [
     for xg, half_life, prior, carry in product((0, 0.5, 0.7, 1), (120, 240, 400), (5, 10, 20), (0.5, 0.8))
 ]
 WORKERS = 6
-COMMITS_URL = ("https://api.github.com/repos/vaastav/Fantasy-Premier-League/commits"
-               "?path=data/{season}/fixtures.csv&per_page=100&page={page}")
-VERSION_URL = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/{sha}/data/{season}/fixtures.csv"
-COMMITS_PER_PAGE = 100
-FIXTURES_PER_SEASON = 380
 DIFFICULTIES = range(1, 6)
 SCALE_ROUNDS = 40
 SCALE_PRIOR_GOALS = 3.0
@@ -107,39 +100,6 @@ def our_forecasts(settings: RatingSettings, weeks_ahead: int = 0) -> dict[tuple[
                                  settings=settings)
             forecasts |= {m.key: ratings.expected_goals(m.home, m.away) for m in due}
     return forecasts
-
-
-def _get(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=archive.DOWNLOAD_TIMEOUT_SECONDS) as response:
-        return response.read()
-
-
-def difficulty_versions(season: str) -> dict[date, dict[int, tuple[int, int]]]:
-    """day -> {fixture id: (home, away) difficulty}, for each dated copy."""
-    folder = archive.SEASON_CACHE_DIR / season / "fixture_versions"
-    if not folder.exists():
-        commits, page = [], 1
-        while True:
-            batch = json.loads(_get(COMMITS_URL.format(season=season, page=page)))
-            commits += batch
-            if len(batch) < COMMITS_PER_PAGE:
-                break
-            page += 1
-        # Newest first, so the day's last copy wins when written in reverse.
-        sha_by_day = {c["commit"]["committer"]["date"][:10]: c["sha"] for c in reversed(commits)}
-        with ThreadPoolExecutor(WORKERS) as pool:
-            texts = list(pool.map(
-                lambda sha: _get(VERSION_URL.format(sha=sha, season=season)), sha_by_day.values()))
-        folder.mkdir(parents=True)
-        for day, text in zip(sha_by_day, texts):
-            (folder / f"{day}.csv").write_bytes(text)
-    versions = {}
-    for path in sorted(folder.glob("*.csv")):
-        fixtures = parse_fixtures(path.read_text(encoding=archive.ARCHIVE_TEXT_ENCODING))
-        if len(fixtures) == FIXTURES_PER_SEASON:
-            versions[date.fromisoformat(path.stem)] = {
-                f.id: (f.team_h_difficulty, f.team_a_difficulty) for f in fixtures}
-    return versions
 
 
 def difficulty_at_the_time(matches: list[Match], first_day: dict[int, date],
@@ -213,7 +173,7 @@ def main() -> None:
     dated, sources = {}, defaultdict(dict)
     for season in SEASONS:
         matches, first_day = loaded[season]
-        dated[season], ages = difficulty_at_the_time(matches, first_day, difficulty_versions(season))
+        dated[season], ages = difficulty_at_the_time(matches, first_day, archive.load_difficulty_versions(season))
         changed = sum(a != b for m, d in zip(matches, dated[season])
                       for a, b in zip(m.difficulty, d.difficulty))
         print(f"- {season} FPL difficulty: copy is {mean(ages):.0f} days old on average "

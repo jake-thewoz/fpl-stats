@@ -49,7 +49,6 @@ _TEST_COEFS = V2Coefficients(
     home_advantage=0.05,
     opp_strength_w_goals=-0.4,
     opp_strength_w_assists=-0.3,
-    opp_strength_w_cs=-0.6,
     opp_strength_w_concede=0.6,
     opp_strength_w_saves=0.5,
     opp_strength_w_defcon=0.3,
@@ -141,9 +140,28 @@ def test_cs_xp_poisson_p_zero_conceded() -> None:
         position=DEF, rates=rates, fixture=_NEUTRAL_OPP_HOME,
         minutes_prob=1.0, p60=1.0, coefs=_TEST_COEFS,
     )
-    # factor = 1.05 (mid-opp + home), λ = 1.2 × 1.05 = 1.26, exp(-1.26) ≈ 0.2837
-    expected = 4 * 1.0 * math.exp(-1.26) * 1.0
+    # factor = 0.95 (mid-opp, and a home side concedes less), λ = 1.2 × 0.95 = 1.14
+    expected = 4 * 1.0 * math.exp(-1.14) * 1.0
     assert c.cs_xp == pytest.approx(expected, rel=1e-4)
+
+
+@pytest.mark.parametrize("coefs", [_TEST_COEFS, load_default_coefficients()])
+@pytest.mark.parametrize("position", [GKP, DEF, MID])
+def test_harder_opponents_and_away_games_lower_clean_sheets(coefs, position) -> None:
+    """The sign was reversed until #226: the hardest away game had the best
+    clean-sheet chance."""
+    def clean_sheet_xp(home: bool, strength: float) -> float:
+        return xp_for_fixture(
+            position=position, rates=_baseline_rates(team_xgc_p90=1.3),
+            fixture=FixtureContext(home=home, opponent_strength=strength),
+            minutes_prob=1.0, p60=1.0, coefs=coefs,
+        ).cs_xp
+
+    strengths = (0.0, 0.25, 0.5, 0.75, 1.0)
+    for home in (True, False):
+        by_strength = [clean_sheet_xp(home, s) for s in strengths]
+        assert by_strength == sorted(by_strength, reverse=True)
+    assert all(clean_sheet_xp(True, s) > clean_sheet_xp(False, s) for s in strengths)
 
 
 def test_concede_multiplier_replaces_the_clean_sheet_and_conceded_factor() -> None:
@@ -506,6 +524,10 @@ def test_default_coefficients_synthetic_set_snapshot() -> None:
     2026-12-16: a GK/DEF ``cs_w``/``concede_w`` refit (#277) was reverted:
     it ranked players worse in every archive season (#278). Values are
     back to the 2026-04-28 fit.
+
+    2026-12-30: the clean-sheet fixture factor was reversed (#226). At
+    home against a mid-table side, goalkeepers and defenders now gain a
+    little; defensive actions drop slightly.
     """
     coefs = load_default_coefficients()
     fx = FixtureContext(home=True, opponent_strength=0.5, fpl_difficulty=3)
@@ -514,11 +536,11 @@ def test_default_coefficients_synthetic_set_snapshot() -> None:
         # Premium FWD: high xG, no CS / defcon contribution.
         "haaland":  (FWD, _baseline_rates(npxg_p90=0.7, xa_p90=0.2, bonus_p90=0.6, historical_p60=0.95), 0.95, 0.9, 6.460),
         # Premium MID: balanced xG/xA, bonus, defcon-eligible.
-        "bruno":    (MID, _baseline_rates(npxg_p90=0.4, xa_p90=0.3, bonus_p90=0.5, defcon_per_match_rate=0.4, yc_p90=0.1, historical_p60=0.95), 0.95, 0.9, 6.127),
+        "bruno":    (MID, _baseline_rates(npxg_p90=0.4, xa_p90=0.3, bonus_p90=0.5, defcon_per_match_rate=0.4, yc_p90=0.1, historical_p60=0.95), 0.95, 0.9, 6.085),
         # Solid DEF: low attacking stats, tight defence, defcon-eligible.
-        "gabriel":  (DEF, _baseline_rates(npxg_p90=0.05, xa_p90=0.05, team_xgc_p90=0.9, bonus_p90=0.5, defcon_per_match_rate=0.5, historical_p60=0.95), 0.95, 0.9, 3.521),
+        "gabriel":  (DEF, _baseline_rates(npxg_p90=0.05, xa_p90=0.05, team_xgc_p90=0.9, bonus_p90=0.5, defcon_per_match_rate=0.5, historical_p60=0.95), 0.95, 0.9, 3.573),
         # Busy GK: high saves, mid-tier team xGC.
-        "pickford": (GKP, _baseline_rates(team_xgc_p90=1.5, saves_p90=4.0, bonus_p90=0.4, historical_p60=1.0), 0.95, 0.95, 2.367),
+        "pickford": (GKP, _baseline_rates(team_xgc_p90=1.5, saves_p90=4.0, bonus_p90=0.4, historical_p60=1.0), 0.95, 0.95, 2.452),
         # Flagged player: minutes_prob=0 → exactly 0 across the board.
         "flagged":  (MID, _baseline_rates(npxg_p90=1.0, xa_p90=0.5, bonus_p90=1.0), 0.0, 0.0, 0.0),
     }
