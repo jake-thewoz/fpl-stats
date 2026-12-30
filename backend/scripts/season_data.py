@@ -60,7 +60,7 @@ def parse_archive_season(
         record[NAME_COLUMN]: int(record[TEAM_ID_COLUMN])
         for record in _read_csv(teams_csv_text)
     }
-    fixtures = [Fixture.model_validate(record) for record in _read_csv(fixtures_csv_text)]
+    fixtures = parse_fixtures(fixtures_csv_text)
 
     latest_record_by_match: dict[tuple[int, int], dict[str, str | None]] = {}
     for record in _read_csv(merged_gw_csv_text):
@@ -99,6 +99,10 @@ def parse_archive_season(
         name_by_player=name_by_player,
         fixtures=fixtures,
     )
+
+
+def parse_fixtures(fixtures_csv_text: str) -> list[Fixture]:
+    return [Fixture.model_validate(record) for record in _read_csv(fixtures_csv_text)]
 
 
 def _read_csv(text: str) -> Iterable[dict[str, str | None]]:

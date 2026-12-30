@@ -2,6 +2,8 @@
 
 **Verdict:** odds are a **better signal** than FPL's 1–5 fixture difficulty. Our xP model hardly uses fixture strength at all, though, so swapping odds in as a strength **does not change predictions or points**. Feeding odds in as **expected goals** does help (#255, section 4b): `odds_defence` improves accuracy in every season and points in 8 of 9 replays, by a modest +20 to +45 a season. Production can get odds free.
 
+> **Note (2026-12-30, #226):** the archive's FPL difficulty is the end-of-season value, so the FPL rows here had hindsight. Against the difficulty shown at the time, odds win by more. See `backend/scripts/backtest_results/team-ratings-2026-12-30.md`.
+
 ## 1. Data
 
 - **Source:** [football-data.co.uk](https://football-data.co.uk/mmz4281/2526/E0.csv). One free CSV per season covers all 380 matches, from 2022-23 to 2025-26, with no gaps.
