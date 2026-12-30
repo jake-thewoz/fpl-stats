@@ -355,6 +355,20 @@ python3 spikes/archive_flag_history.py
 python3 spikes/flag_history.py
 ```
 
+## `team_ratings.py` — our own club ratings (#226)
+
+Gives every club an attack and a defence rating from past goals and xG,
+and turns them into both sides' expected goals for any match, as it stood
+on any past date. Offline for now: nothing in the app uses it yet.
+`season_archive.load_played_matches` reads the results it needs.
+
+`python3 spikes/team_ratings.py` compares it with FPL difficulty and
+bookmaker odds (about a minute); findings in
+`backtest_results/team-ratings-2026-12-30.md`.
+
+The archive's FPL difficulty is the **end-of-season** value, so
+`--strength fpl` replays of past seasons use hindsight.
+
 ## Tests
 
 ```bash

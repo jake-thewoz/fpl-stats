@@ -24,7 +24,8 @@ sys.path.insert(0, str(_THIS_DIR))
 
 from data import load_bootstrap, scan_player_history  # noqa: E402
 from schemas import Fixture  # noqa: E402
-from season_data import SeasonData, parse_archive_season  # noqa: E402
+from season_data import SeasonData, parse_archive_season, parse_fixtures  # noqa: E402
+from team_ratings import PlayedMatch, match_xg, played_matches  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -137,6 +138,15 @@ def load_team_ids(season: str) -> dict[str, int]:
     """FPL club name -> team id for a past season."""
     reader = csv.DictReader(io.StringIO(_cached_archive_file(season, TEAMS_PATH)))
     return {row[TEAM_NAME_COLUMN]: int(row[TEAM_ID_COLUMN]) for row in reader}
+
+
+def load_played_matches(season: str) -> list[PlayedMatch]:
+    """One past season's results for ``team_ratings``. Seasons before the
+    expected-goals fields existed come back with goals only."""
+    club_by_team_id = {team_id: club for club, team_id in load_team_ids(season).items()}
+    fixtures = parse_fixtures(_cached_archive_file(season, FIXTURES_PATH))
+    xg = match_xg(load_archive_season(season)) if season in ARCHIVE_SEASONS else None
+    return played_matches(season, fixtures, club_by_team_id, xg)
 
 
 def previous_season(season: str) -> str:
