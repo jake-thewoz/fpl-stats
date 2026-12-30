@@ -28,6 +28,8 @@ Inputs (from DDB cache, with cache-aside FPL fetches for per-team data):
 - fpl#fixtures                  — upcoming fixtures + difficulty
 - analytics#player_form rows    — form_score per player (xP input)
 - analytics#player_xp_v2 rows   — pre-computed horizon xP
+- analytics#club_ratings        — fixture difficulty for each position;
+                                  FPL's stands in when it's missing
 
 Approximations (documented for the smoke tester so the output isn't
 mysterious):
@@ -66,6 +68,7 @@ from cache_aside import (
     log_upstream_failure,
     physical_ttl,
 )
+from fixture_outlook import average_difficulty_for, club_codes, read_club_ratings
 from fpl_session import make_fpl_session
 from schemas import (
     SCHEMA_VERSION,
@@ -76,6 +79,7 @@ from schemas import (
     Fixture,
     utc_now,
 )
+from team_ratings import TeamRatings
 from v2_horizon import read_v2_horizon_xps
 from xp_compute import upcoming_gameweek_ids
 
@@ -326,6 +330,25 @@ def _read_player_forms(table: Any) -> dict[int, dict[str, float | None]]:
     return snapshots
 
 
+def _rate_fixtures(
+    snapshots: dict[int, dict[str, float | None]],
+    bootstrap: Bootstrap,
+    fixtures: list[Fixture],
+    gameweeks: list[int],
+    ratings: TeamRatings,
+) -> None:
+    """Replace the form analyzer's FPL average with ours for the player's
+    position over the gameweeks being planned."""
+    codes = club_codes(bootstrap.teams)
+    averages: dict[tuple[int, int], float | None] = {}
+    for player in bootstrap.players:
+        key = (player.element_type, player.team)
+        if key not in averages:
+            averages[key] = average_difficulty_for(*key, gameweeks, fixtures, ratings, codes)
+        if averages[key] is not None:
+            snapshots.setdefault(player.id, {})["avg_upcoming_difficulty"] = averages[key]
+
+
 def _opt_float(value: Any) -> float | None:
     """DDB-side numeric values arrive as Decimal (or None). Normalise to
     float for the JSON response, preserving null."""
@@ -564,6 +587,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         raise RuntimeError(
             "analytics#player_xp_v2 rows missing — has analyze_player_xp_v2 run?"
         )
+
+    ratings = read_club_ratings(table)
+    if ratings is not None:
+        _rate_fixtures(snapshots, bootstrap, fixtures, horizon_gw_ids, ratings)
 
     squad_ids = [pick.element for pick in picks.picks]
     squad = [by_id[pid] for pid in squad_ids if pid in by_id]

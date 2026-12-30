@@ -110,8 +110,18 @@ const LIVE_GAMEWEEK_SECTION: HelpSection = {
 const FIXTURES_SECTION: HelpSection = {
   title: 'Fixtures',
   intro:
-    "The Next 3 column shows each player's next three opponents, coloured by FPL's difficulty rating: mint is easy, coral is hard. The gameweeks are under the heading.",
+    "The Next 3 column shows each player's next three opponents: mint is easy, coral is hard. The colours come from our own club ratings, built on goals and expected goals. The gameweeks are under the heading.",
   entries: [
+    {
+      term: 'Colour',
+      meaning:
+        'Goalkeepers and defenders: how hard the opponent makes a clean sheet. Midfielders and forwards: how hard it is to score. So two players from one club can have different colours for the same match.',
+    },
+    {
+      term: 'Tap a fixture',
+      meaning:
+        'Shows the goals we expect each way, the chance of a clean sheet, and the rating for attackers and defenders.',
+    },
     {
       term: 'MUN / mun',
       meaning: 'Capitals are a home game, lower case an away game.',
@@ -315,7 +325,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: 'Avg fixture difficulty',
             meaning:
-              "FPL's 1–5 difficulty rating averaged over the planning window. Lower is easier: green is kind, red is tough.",
+              "Our 1–5 fixture rating for the player's position, averaged over the planning window. Lower is easier: green is kind, red is tough.",
           },
           {
             term: 'Horizon xP',

@@ -1,8 +1,8 @@
 /**
- * Fixture difficulty colouring: the three-tone scale for the Transfers
+ * Fixture difficulty wording and colouring: the three-tone scale for the Transfers
  * compare-table cells, and the five-stop chip scale for the fixture strip.
  *
- * FPL fixture difficulty on `SuggestionPlayer` (1–5 scale, lower =
+ * The average fixture difficulty on `SuggestionPlayer` (1–5 scale, lower =
  * easier) maps onto a three-stop tone scale so the table cells share
  * the same heat-map vocabulary.
  *
@@ -41,16 +41,17 @@ const EASY_TINT = 0.4;
 const HARD_TINT = 0.45;
 
 /**
- * Chip colours for one fixture on FPL's 1–5 difficulty scale, used by the
- * fixture strip: mint (1) → mint tint (2) → neutral (3) → coral tint (4)
+ * Chip colours for one fixture on the 1–5 difficulty scale, rounded to the
+ * nearest whole step: mint (1) → mint tint (2) → neutral (3) → coral tint (4)
  * → coral (5). An unrated fixture renders neutral.
  */
 export function fixtureDifficultyColor(
-  difficulty: number | null,
+  exactDifficulty: number | null,
   colors: Colors,
 ): HeatColor {
-  if (difficulty == null)
+  if (exactDifficulty == null)
     return { background: colors.surfaceRaised, text: colors.textMuted };
+  const difficulty = Math.round(exactDifficulty);
   if (difficulty <= EASIEST_DIFFICULTY)
     return { background: colors.good, text: colors.onGood };
   if (difficulty <= EASY_DIFFICULTY) {
@@ -68,4 +69,26 @@ export function fixtureDifficultyColor(
     };
   }
   return { background: colors.bad, text: colors.onBad };
+}
+
+const DIFFICULTY_LABELS = ['Very easy', 'Easy', 'Average', 'Hard', 'Very hard'] as const;
+
+/** The word for a difficulty, matching its `fixtureDifficultyColor`. */
+export function difficultyLabel(difficulty: number): string {
+  const step = Math.min(
+    HARDEST_DIFFICULTY,
+    Math.max(EASIEST_DIFFICULTY, Math.round(difficulty)),
+  );
+  return DIFFICULTY_LABELS[step - EASIEST_DIFFICULTY];
+}
+
+/** Changes under this share of a club's usual goals read as "no change". */
+const NOTABLE_GOAL_CHANGE = 0.03;
+
+/** `ratio` is expected goals over the club's usual. */
+export function describeGoalChange(ratio: number): string {
+  const change = ratio - 1;
+  if (Math.abs(change) < NOTABLE_GOAL_CHANGE) return 'About as many goals as usual';
+  const percent = Math.round(Math.abs(change) * 100);
+  return `${percent}% ${change > 0 ? 'more' : 'fewer'} goals than usual`;
 }

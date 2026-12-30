@@ -8,6 +8,23 @@ export type ClubFixture = {
    *  5 (hard). Null when FPL hasn't rated the fixture. */
   difficulty: number | null;
   kickoff_time: string | null;
+  /** What our club ratings say about the match. Null past the first five
+   *  gameweeks, missing from responses saved before it existed. */
+  outlook?: FixtureOutlook | null;
+};
+
+/** A fixture from one club's side. */
+export type FixtureOutlook = {
+  expected_scored: number;
+  expected_conceded: number;
+  /** 0-1. */
+  clean_sheet_chance: number;
+  /** Expected goals over what the club usually scores, e.g. 1.2 for 20% more. */
+  scored_vs_usual: number;
+  /** 1 (easy) to 5 (hard) like FPL's rating, but with decimals. */
+  attack_difficulty: number;
+  /** The same for defenders and goalkeepers. */
+  defence_difficulty: number;
 };
 
 export type ClubUpcomingFixtures = {

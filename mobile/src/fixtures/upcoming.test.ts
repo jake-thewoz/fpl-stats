@@ -4,6 +4,7 @@ import {
   FIXTURE_STRIP_GAMEWEEKS,
   averageDifficulty,
   clubFixturesInGameweek,
+  fixtureDifficulty,
   gameweekRangeLabel,
   indexUpcomingFixtures,
   opponentLabel,
@@ -47,26 +48,60 @@ const RESPONSE: FixturesUpcomingResponse = {
   ],
 };
 
+describe('fixtureDifficulty', () => {
+  const leakyOpponent: ClubFixture = {
+    ...fixture('MUN', 3),
+    outlook: {
+      expected_scored: 2,
+      expected_conceded: 1.9,
+      clean_sheet_chance: 0.15,
+      scored_vs_usual: 1.3,
+      attack_difficulty: 1,
+      defence_difficulty: 4,
+    },
+  };
+
+  it.each([
+    ['GKP', 4],
+    ['DEF', 4],
+    ['MID', 1],
+    ['FWD', 1],
+    [null, 2.5],
+  ])('rates the same match for %s', (position, expected) => {
+    expect(fixtureDifficulty(leakyOpponent, position)).toBe(expected);
+  });
+
+  it("falls back to FPL's rating without an outlook", () => {
+    expect(fixtureDifficulty(fixture('MUN', 3), 'DEF')).toBe(3);
+    expect(fixtureDifficulty({ ...leakyOpponent, outlook: null }, 'DEF')).toBe(3);
+  });
+});
+
 describe('averageDifficulty', () => {
   it('averages every fixture in the run', () => {
     expect(
-      averageDifficulty([[fixture('BUR', 1)], [fixture('ARS', 4)], [fixture('FUL', 2)]]),
+      averageDifficulty(
+        [[fixture('BUR', 1)], [fixture('ARS', 4)], [fixture('FUL', 2)]],
+        'MID',
+      ),
     ).toBeCloseTo(7 / 3);
   });
 
   it('counts each fixture of a double gameweek', () => {
-    expect(averageDifficulty([[fixture('BUR', 1), fixture('FUL', 3)]])).toBe(2);
+    expect(averageDifficulty([[fixture('BUR', 1), fixture('FUL', 3)]], 'MID')).toBe(2);
   });
 
   it('counts a blank gameweek as the hardest fixture', () => {
-    expect(averageDifficulty([[fixture('BUR', 1)], []])).toBe(
+    expect(averageDifficulty([[fixture('BUR', 1)], []], 'MID')).toBe(
       (1 + HARDEST_DIFFICULTY) / 2,
     );
   });
 
   it('skips unrated fixtures and is null with nothing to rate', () => {
-    expect(averageDifficulty([[fixture('BUR', null)], [fixture('FUL', 2)]])).toBe(2);
-    expect(averageDifficulty([])).toBeNull();
+    expect(averageDifficulty([[fixture('BUR', null)], [fixture('FUL', 2)]], 'MID')).toBe(
+      2,
+    );
+    expect(averageDifficulty([], 'MID')).toBeNull();
   });
 });
 
@@ -74,15 +109,15 @@ describe('playerFixtureFields', () => {
   const upcoming = indexUpcomingFixtures(RESPONSE);
 
   it("joins a player to the first gameweeks of their club's run", () => {
-    const fields = playerFixtureFields(upcoming, 'MCI');
+    const fields = playerFixtureFields(upcoming, 'MCI', 'MID');
     expect(fields.fixtures).toHaveLength(FIXTURE_STRIP_GAMEWEEKS);
     expect(fields.fixture_difficulty).toBeCloseTo(7 / 3);
   });
 
   it('is empty while fixtures load or for an unknown club', () => {
     const empty = { fixtures: null, fixture_difficulty: null };
-    expect(playerFixtureFields(undefined, 'MCI')).toEqual(empty);
-    expect(playerFixtureFields(upcoming, 'XYZ')).toEqual(empty);
+    expect(playerFixtureFields(undefined, 'MCI', 'MID')).toEqual(empty);
+    expect(playerFixtureFields(upcoming, 'XYZ', 'MID')).toEqual(empty);
   });
 
   it('maps club ids to short names', () => {

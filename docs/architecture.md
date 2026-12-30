@@ -74,6 +74,7 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 | `cup#blanks` | `EFL Cup`, `FA Cup` | `ingest_cups` | `fixtures_upcoming` | daily |
 | `analytics#player_form` | `{player_id}` | `analyze_player_form` | `analytics_player_form`, transfers | daily |
 | `analytics#player_xp_v2` | `{player_id}` | `analyze_player_xp_v2` | `analytics_players_xp`, transfers | daily |
+| `analytics#club_ratings` | `latest` | `analyze_player_xp_v2` | `fixtures_upcoming`, transfers | daily |
 | `league#live_fixtures` | `latest` | `league_table` | same | TTL 60 s; fetched only while a match is in its live window or still in play |
 | `entry#{teamId}` | `latest` | `entry`, transfers | same | TTL 30 min; 60 s while a match is live |
 | `entry#{teamId}#gw#{gw}` | `latest` | `entry_gameweek`, transfers | same | TTL 30 min |
@@ -84,6 +85,7 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 Things worth knowing:
 
 - `fpl#player_stats` holds the ~34 FPL per-player stats that aren't on `fpl#bootstrap` (cards, saves, xGI, ICT parts, transfers, …), stored columnar (`ids` plus one list per stat) and already in API units. They live apart because adding them to the bootstrap item would push it past DynamoDB's 400 KB item limit; it has its own `PLAYER_STATS_SCHEMA_VERSION`. `/players/stats` gzips its response when the client accepts it, since HTTP APIs don't compress.
+- `analytics#club_ratings` holds every club's attack and defence rating. `fixture_outlook.py` in the layer turns them into each fixture's expected goals and its 1–5 difficulty for attackers and for defenders. If the item is missing, the app and Transfers fall back to FPL's difficulty.
 - `fpl#player_returns` holds each player's **return rate**: the share of his starts this season worth 5+ points, overall and against easy (FPL difficulty ≤ 2) and hard (≥ 4) opponents. Whole-number percentages, null under 3 starts. It's columnar like `fpl#player_stats`, and `/players/stats` merges its columns in, so the app sees them as three more stats. If the item is missing, the other stats still serve.
 - `fpl#bootstrap` is the one item nearly every Lambda reads. Its gameweek **deadlines** decide "current" and "next" everywhere (#173, #174), rather than FPL's `is_current` flag, which reaches the cache up to 30 minutes late.
 - The zero-padded round in history sort keys (`gw#007`) keeps them in numeric order.
@@ -100,7 +102,7 @@ All routes are `GET`. Lambdas marked **cache-aside** call FPL on a miss; the res
 | --- | --- | --- | --- |
 | `/health` | `health` | no table access | nothing in the app; smoke tests |
 | `/gameweek/current` | `gameweek_current` | cache only | every tab (gameweek banner, ● / ✓ markers), Gameweek fixtures screen |
-| `/fixtures/upcoming` | `fixtures_upcoming` | cache only | Players (gameweek grid, fixture strip), My Team (fixture strip), Friends (favourite club shirts), Plan (doubles and blanks to GW38 via `?count=38`) |
+| `/fixtures/upcoming` | `fixtures_upcoming` | cache only | Players and My Team (gameweek grid, fixture strip and its detail sheet), League (a club's next fixtures), Friends (favourite club shirts), Plan (doubles and blanks to GW38 via `?count=38`) |
 | `/league/table` | `league_table` | cache, plus FPL `/fixtures/?event={gw}` during matches | League (the Premier League table as it stands: finished fixtures count from the final whistle via `finished_provisional`, and matches in play count at their current score, shown in each club's `live` block. While a match is on, fresher fixtures are laid over the ingest's, cached 60 s under `league#live_fixtures`, and the top-level `live` flag tells the app to poll. Each club also carries every settled match, oldest first, with opponent, score and xG, for the Form chart; a match's xG is null until the overnight history ingest) |
 | `/players` | `players` | cache only | My Team, Players, Transfers, Friend Team |
 | `/players/stats` | `players_stats` | cache only | Players and My Team extra columns |

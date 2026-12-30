@@ -1,6 +1,7 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/Text';
 import { ClubShirt, CLUB_SHIRT_SIZE } from '../../components/ClubShirt';
+import { useFixtureSheet } from '../../components/FixtureSheet';
 import { FixtureStrip } from '../../components/FixtureStrip';
 import type { ClubMatch } from '../../api/leagueTable';
 import { opponentLabel, type UpcomingFixtures } from '../../fixtures/upcoming';
@@ -37,6 +38,7 @@ type Props = {
  *  who it plays next. */
 export function FormClubCard({ form, upcoming }: Props) {
   const styles = useThemedStyles(makeStyles);
+  const { openFixtures, fixtureSheet } = useFixtureSheet();
   const gap = expectedGap(form);
   const nextFixtures = upcoming?.byClub.get(form.code);
   return (
@@ -89,9 +91,14 @@ export function FormClubCard({ form, upcoming }: Props) {
               </Text>
             ))}
           </View>
-          <FixtureStrip fixtures={nextFixtures} />
+          <FixtureStrip
+            fixtures={nextFixtures}
+            position={null}
+            onPressFixtures={(fixtures) => openFixtures(form.code, fixtures)}
+          />
         </View>
       ) : null}
+      {fixtureSheet}
     </View>
   );
 }

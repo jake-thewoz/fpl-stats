@@ -1,5 +1,5 @@
 import { darkColors, lightColors } from '../theme/colors';
-import { fixtureDifficultyColor } from './scoring';
+import { describeGoalChange, difficultyLabel, fixtureDifficultyColor } from './scoring';
 
 describe('fixtureDifficultyColor', () => {
   it.each([lightColors, darkColors])(
@@ -28,5 +28,30 @@ describe('fixtureDifficultyColor', () => {
     expect(fixtureDifficultyColor(null, darkColors).background).toBe(
       darkColors.surfaceRaised,
     );
+  });
+});
+
+describe('difficultyLabel', () => {
+  it('rounds to the step whose colour the chip gets', () => {
+    expect([1, 1.6, 3.4, 3.5, 5].map(difficultyLabel)).toEqual([
+      'Very easy',
+      'Easy',
+      'Average',
+      'Hard',
+      'Very hard',
+    ]);
+    expect(fixtureDifficultyColor(3.4, lightColors)).toEqual(
+      fixtureDifficultyColor(3, lightColors),
+    );
+  });
+});
+
+describe('describeGoalChange', () => {
+  it.each([
+    [1.18, '18% more goals than usual'],
+    [0.8, '20% fewer goals than usual'],
+    [1.02, 'About as many goals as usual'],
+  ])('describes %s times the usual goals', (ratio, expected) => {
+    expect(describeGoalChange(ratio)).toBe(expected);
   });
 });

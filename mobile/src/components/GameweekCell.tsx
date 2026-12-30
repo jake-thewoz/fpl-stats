@@ -1,10 +1,16 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
-import { averageDifficulty, opponentLabel } from '../fixtures/upcoming';
+import {
+  averageDifficulty,
+  hasOutlook,
+  opponentLabel,
+  type GameweekFixtures,
+} from '../fixtures/upcoming';
 import type { GameweekCell as GameweekCellData } from '../players/types';
 import { fixtureDifficultyColor } from '../transfers/scoring';
 import {
   HEAT_CEILING,
+  effects,
   fontRole,
   fontSize,
   heatColor,
@@ -27,14 +33,20 @@ const GRID_HEAT_FLOOR = 2.5;
 /** Fits a three-letter opponent code inside the narrow grid column. */
 const OPPONENT_TEXT_SIZE = 10;
 
-type Props = { cell: GameweekCellData | undefined };
+type Props = {
+  cell: GameweekCellData | undefined;
+  position: string;
+  /** Tapping a cell whose fixtures have an outlook. */
+  onPressFixtures: (fixtures: GameweekFixtures) => void;
+};
 
 /**
  * One gameweek of a player in the gameweek grid: the opponent (capitals
  * for home, two lines for a double, a dash for a blank) over our xP,
- * tinted by xP. A bar along the bottom shows FPL's difficulty rating.
+ * tinted by xP. A bar along the bottom shows how hard the fixture
+ * is for the player's position.
  */
-export function GameweekCell({ cell }: Props) {
+export function GameweekCell({ cell, position, onPressFixtures }: Props) {
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
   const fixtures = cell?.fixtures ?? null;
@@ -64,14 +76,18 @@ export function GameweekCell({ cell }: Props) {
           HEAT_CEILING.expectedPoints - GRID_HEAT_FLOOR,
           colors,
         );
-  const difficulty = fixtures == null ? null : averageDifficulty([fixtures]);
-  const difficultyBar = fixtureDifficultyColor(
-    difficulty == null ? null : Math.round(difficulty),
-    colors,
-  ).background;
+  const difficulty = fixtures == null ? null : averageDifficulty([fixtures], position);
+  const difficultyBar = fixtureDifficultyColor(difficulty, colors).background;
 
   return (
-    <View style={styles.slot} accessible accessibilityLabel={describeCell(cell)}>
+    <Pressable
+      onPress={() => fixtures != null && onPressFixtures(fixtures)}
+      disabled={!hasOutlook(fixtures)}
+      style={({ pressed }) => [styles.slot, pressed && effects.pressedSubtle]}
+      accessibilityRole="button"
+      accessibilityLabel={describeCell(cell)}
+      accessibilityHint="Shows the fixture's expected goals"
+    >
       <View
         style={[
           styles.cell,
@@ -92,7 +108,7 @@ export function GameweekCell({ cell }: Props) {
         </Text>
       </View>
       <View style={[styles.difficultyBar, { backgroundColor: difficultyBar }]} />
-    </View>
+    </Pressable>
   );
 }
 

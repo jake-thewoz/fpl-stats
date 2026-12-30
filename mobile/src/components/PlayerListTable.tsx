@@ -40,6 +40,7 @@ import {
 } from 'react-native';
 import { Text } from './Text';
 import { FIELD_DEFS, heatCeiling } from '../players/fields';
+import { useFixtureSheet } from './FixtureSheet';
 import { FixtureStrip } from './FixtureStrip';
 import { GameweekCell } from './GameweekCell';
 import {
@@ -145,6 +146,7 @@ export function PlayerListTable<T extends JoinedPlayer>({
 }: Props<T>) {
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
+  const { openFixtures, fixtureSheet } = useFixtureSheet();
   const leftRef = useRef<FlatList<T>>(null);
   const rightRef = useRef<FlatList<T>>(null);
   // Tracks which list is currently being driven by the other, so the
@@ -237,14 +239,22 @@ export function PlayerListTable<T extends JoinedPlayer>({
             if (isGameweekField(c)) {
               return (
                 <View key={c} style={[styles.gameweekCellSlot, cellLayout(c)]}>
-                  <GameweekCell cell={item.gameweeks[gameweekFieldIndex(c)]} />
+                  <GameweekCell
+                    cell={item.gameweeks[gameweekFieldIndex(c)]}
+                    position={item.position}
+                    onPressFixtures={(fixtures) => openFixtures(item.team, fixtures)}
+                  />
                 </View>
               );
             }
             if (c === 'fixtures') {
               return (
                 <View key={c} style={[styles.fixtureCellSlot, cellLayout(c)]}>
-                  <FixtureStrip fixtures={item.fixtures} />
+                  <FixtureStrip
+                    fixtures={item.fixtures}
+                    position={item.position}
+                    onPressFixtures={(fixtures) => openFixtures(item.team, fixtures)}
+                  />
                 </View>
               );
             }
@@ -309,6 +319,7 @@ export function PlayerListTable<T extends JoinedPlayer>({
       sortedColumnCeiling,
       colors,
       styles,
+      openFixtures,
     ],
   );
 
@@ -429,6 +440,7 @@ export function PlayerListTable<T extends JoinedPlayer>({
           </View>
         </ScrollView>
       </View>
+      {fixtureSheet}
     </View>
   );
 }
@@ -547,6 +559,8 @@ const makeStyles = (c: Colors) =>
     },
     fixtureCellSlot: {
       width: FIXTURE_STRIP_WIDTH,
+      height: '100%',
+      justifyContent: 'center',
       paddingHorizontal: spacing.xs,
     },
     heatCell: {
