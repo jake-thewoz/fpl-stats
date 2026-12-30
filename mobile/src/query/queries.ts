@@ -114,6 +114,7 @@ export const transferSuggestionsQuery = (
       [...params.positions].sort((a, b) => a - b),
       params.maxTransfers,
       params.freeTransfers,
+      [...params.keep].sort((a, b) => a - b),
     ],
     queryFn: ({ signal }) => fetchTransferSuggestions(teamId, params, signal),
     staleTime: INGESTED_STALE_MS,

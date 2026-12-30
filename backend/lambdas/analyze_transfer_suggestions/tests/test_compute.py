@@ -885,3 +885,48 @@ class TestSuggestTransferBundlesTightBank:
         assert {m.out_player_id for m in both[0].moves} == {cheap_out.id, dear_out.id}
         assert result[0] is both[0]
 
+
+
+# ---------------------------------------------------------------------------
+# suggest_transfer_bundles — kept players
+# ---------------------------------------------------------------------------
+
+
+def _suggest_keeping(kept_ids, squad, pool, xps, max_transfers=2):
+    return suggest_transfer_bundles(
+        squad=squad,
+        bank=0,
+        candidate_pool=pool,
+        horizon_xps=xps,
+        free_transfers=max_transfers,
+        max_transfers=max_transfers,
+        top_n=10,
+        kept_ids=kept_ids,
+    )
+
+
+def test_kept_player_is_in_no_bundle_and_others_still_are():
+    squad = [_player(1, team=1), _player(2, team=2)]
+    pool = [*squad, _player(10, team=3), _player(11, team=4)]
+    xps = {1: 1.0, 2: 5.0, 10: 9.0, 11: 8.0}
+
+    assert _bundle_pairs(_suggest_keeping(set(), squad, pool, xps)[0]) == [(1, 10), (2, 11)]
+
+    bundles = _suggest_keeping({1}, squad, pool, xps)
+    assert [_bundle_pairs(b) for b in bundles] == [[(2, 10)], [(2, 11)]]
+
+
+def test_kept_player_still_counts_toward_the_team_limit():
+    """Three from team 1 are kept, so a fourth can't be bought."""
+    squad = [_player(i, team=1) for i in (1, 2, 3)] + [_player(4, team=2)]
+    pool = [*squad, _player(10, team=1), _player(11, team=3)]
+    xps = {4: 1.0, 10: 9.0, 11: 5.0}
+
+    bundles = _suggest_keeping({1, 2, 3}, squad, pool, xps)
+    assert [_bundle_pairs(b) for b in bundles] == [[(4, 11)]]
+
+
+def test_keeping_the_whole_squad_yields_no_bundles():
+    squad = [_player(1, team=1), _player(2, team=2)]
+    pool = [*squad, _player(10, team=3)]
+    assert _suggest_keeping({1, 2}, squad, pool, {10: 9.0}) == []

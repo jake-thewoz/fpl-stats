@@ -7,6 +7,8 @@ import type { TransferSuggestionsResponse } from '../../api/transferSuggestions'
 import type { Player } from '../../api/players';
 import { useQueryState, type FetchState } from '../../hooks/useQueryState';
 import { playersQuery, transferSuggestionsQuery } from '../../query/queries';
+import { useKeptPlayers } from '../../hooks/useKeptPlayers';
+import { useMyTeam } from '../../hooks/useMyTeam';
 import { useFocusedTeamId } from '../../hooks/useFocusedTeamId';
 import { LoadingView } from '../../components/LoadingView';
 import { ErrorView } from '../../components/ErrorView';
@@ -15,6 +17,7 @@ import {
   MAX_TRANSFER_OPTIONS,
   countActiveFilters,
   freeTransfersOverrideFor,
+  toggleId,
   DEFAULT_TRANSFER_SETTINGS,
   type TransferSettings,
 } from '../../transfers/settings';
@@ -75,12 +78,13 @@ export default function TransfersScreen({ navigation }: TransfersScreenProps) {
   const [horizon, setHorizon] = useState<Horizon>(DEFAULT_HORIZON);
   const [positionFilter, setPositionFilter] = useState<readonly number[]>([]);
   const [settings, setSettings] = useState<TransferSettings>(DEFAULT_TRANSFER_SETTINGS);
+  const { keptIds, setKeptIds } = useKeptPlayers();
   const [filterOpen, setFilterOpen] = useState(false);
 
   const styles = useThemedStyles(makeStyles);
   const [segment, setSegment] = useState<PlanSegment>('transfers');
 
-  if (teamId === undefined) return <LoadingView />;
+  if (teamId === undefined || keptIds === undefined) return <LoadingView />;
   if (teamId === null) {
     return (
       <NoTeamIdState
@@ -112,6 +116,8 @@ export default function TransfersScreen({ navigation }: TransfersScreenProps) {
           setHorizon={setHorizon}
           setPositionFilter={setPositionFilter}
           setSettings={setSettings}
+          keptIds={keptIds}
+          setKeptIds={setKeptIds}
           filterOpen={filterOpen}
           setFilterOpen={setFilterOpen}
           onOpenMyTeam={() => navigation.getParent()?.navigate('MyTeamTab')}
@@ -129,6 +135,8 @@ function TransfersSegment({
   setHorizon,
   setPositionFilter,
   setSettings,
+  keptIds,
+  setKeptIds,
   filterOpen,
   setFilterOpen,
   onOpenMyTeam,
@@ -140,6 +148,8 @@ function TransfersSegment({
   setHorizon: (h: Horizon) => void;
   setPositionFilter: (positions: readonly number[]) => void;
   setSettings: (settings: TransferSettings) => void;
+  keptIds: readonly number[];
+  setKeptIds: (ids: readonly number[]) => void;
   filterOpen: boolean;
   setFilterOpen: (open: boolean) => void;
   onOpenMyTeam: () => void;
@@ -153,6 +163,8 @@ function TransfersSegment({
       onChangeHorizon={setHorizon}
       onChangePositionFilter={setPositionFilter}
       onChangeSettings={setSettings}
+      keptIds={keptIds}
+      onChangeKeptIds={setKeptIds}
       filterOpen={filterOpen}
       onOpenFilter={() => setFilterOpen(true)}
       onCloseFilter={() => setFilterOpen(false)}
@@ -169,6 +181,8 @@ function SuggestionsView({
   onChangeHorizon,
   onChangePositionFilter,
   onChangeSettings,
+  keptIds,
+  onChangeKeptIds,
   filterOpen,
   onOpenFilter,
   onCloseFilter,
@@ -181,6 +195,8 @@ function SuggestionsView({
   onChangeHorizon: (h: Horizon) => void;
   onChangePositionFilter: (positions: readonly number[]) => void;
   onChangeSettings: (settings: TransferSettings) => void;
+  keptIds: readonly number[];
+  onChangeKeptIds: (ids: readonly number[]) => void;
   filterOpen: boolean;
   onOpenFilter: () => void;
   onCloseFilter: () => void;
@@ -194,6 +210,7 @@ function SuggestionsView({
       positions: positionFilter,
       maxTransfers: settings.maxTransfers,
       freeTransfers: settings.freeTransfersOverride,
+      keep: keptIds,
     }),
   );
   const playersQueryResult = useQuery(playersQuery());
@@ -216,7 +233,21 @@ function SuggestionsView({
     if (response !== undefined) setDerivedFreeTransfers(response.derived_free_transfers);
   }, [response]);
 
-  const activeFilterCount = countActiveFilters(positionFilter, settings);
+  // For the dialog's list of players to keep. Suggestions don't wait on it.
+  const squad = useMyTeam(teamId).data?.squad;
+  const squadPlayers = useMemo(
+    () => (squad ?? []).flatMap(({ player }) => (player ? [player] : [])),
+    [squad],
+  );
+  // A kept player who has since been sold stays saved but isn't shown or
+  // counted, since the dialog has no row to untick him on.
+  const keptPlayers = squadPlayers.filter((p) => keptIds.includes(p.id));
+
+  const activeFilterCount = countActiveFilters(
+    positionFilter,
+    settings,
+    keptPlayers.map((p) => p.id),
+  );
 
   return (
     <View style={styles.container}>
@@ -236,7 +267,9 @@ function SuggestionsView({
         onRefresh={onRefresh}
         onRetry={onRetry}
         onOpenMyTeam={onOpenMyTeam}
-        filterActive={positionFilter.length > 0}
+        filterActive={positionFilter.length > 0 || keptPlayers.length > 0}
+        keptPlayers={keptPlayers}
+        onKeepPlayer={(id) => onChangeKeptIds([...keptIds, id])}
       />
       <TransferFilterDialog
         visible={filterOpen}
@@ -251,16 +284,14 @@ function SuggestionsView({
         }
         positions={POSITIONS}
         selectedPositions={positionFilter}
-        onTogglePosition={(id) =>
-          onChangePositionFilter(
-            positionFilter.includes(id)
-              ? positionFilter.filter((p) => p !== id)
-              : [...positionFilter, id],
-          )
-        }
+        onTogglePosition={(id) => onChangePositionFilter(toggleId(positionFilter, id))}
+        squadPlayers={squadPlayers}
+        keptIds={keptIds}
+        onToggleKept={(id) => onChangeKeptIds(toggleId(keptIds, id))}
         hasActiveFilters={activeFilterCount > 0}
         onClearAll={() => {
           onChangePositionFilter([]);
+          onChangeKeptIds([]);
           onChangeSettings({
             ...settings,
             freeTransfersOverride: DEFAULT_TRANSFER_SETTINGS.freeTransfersOverride,
@@ -278,6 +309,8 @@ function Body({
   onRetry,
   onOpenMyTeam,
   filterActive,
+  keptPlayers,
+  onKeepPlayer,
 }: {
   state: FetchState<CombinedData>;
   refreshing: boolean;
@@ -285,6 +318,8 @@ function Body({
   onRetry: () => void;
   onOpenMyTeam: () => void;
   filterActive: boolean;
+  keptPlayers: readonly Player[];
+  onKeepPlayer: (id: number) => void;
 }) {
   if (state.status === 'loading') return <LoadingView />;
   if (state.status === 'error') {
@@ -327,7 +362,7 @@ function Body({
       return (
         <MessageState
           title="No suggestions for this filter"
-          body="No valid swaps in the selected positions. Try widening the filter."
+          body="No valid swaps with these positions and kept players. Try widening the filter."
         />
       );
     }
@@ -343,6 +378,8 @@ function Body({
     <SuggestionsList
       response={response}
       playersById={playersById}
+      keptPlayers={keptPlayers}
+      onKeepPlayer={onKeepPlayer}
       refreshing={refreshing}
       onRefresh={onRefresh}
     />

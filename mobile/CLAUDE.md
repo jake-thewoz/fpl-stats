@@ -63,6 +63,7 @@ Server data goes through TanStack Query, cached per endpoint and persisted to As
 - **`useFocusedTeamId()`** — reads the user's FPL team id from storage on every screen focus. Returns `string | null | undefined` (the tri-state of "loading", "not set", "set"). Use whenever a screen needs the current team id; **don't roll your own** `let alive = true` + `getFplTeamId().then(...)` ceremony.
 - **`useFocusedPlayersConfig()`** — My Team's columns/filters/sort, load-on-focus + persisting setters. Don't reimplement.
 - **`usePlayersViews()`** — the Players tab's saved views (#294): each holds columns, sort and filters, and table changes save into the active one. Pure logic in `src/players/views.ts`.
+- **`useKeptPlayers()`** — the players transfer suggestions must never sell, saved on the device.
 - **`useParallelQueries(keys, queryFor)`** — sibling to `useQueryState` for the per-key parallel pattern ("render placeholder rows immediately, fill in as fetches resolve"). Errors come through unwrapped on `state.error: unknown`; consumers branch on `instanceof DomainError` to derive the UI state. See `FriendsScreen.tsx`.
 
 If you need team-id + a follow-on fetch (like Players' `ownedIds`), pair `useFocusedTeamId()` with the query hook at the call site rather than forcing it through the team-id hook — those two cases are deliberately separate.

@@ -321,6 +321,11 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
             term: 'Horizon xP',
             meaning: 'Total expected points for each player over the chosen gameweeks.',
           },
+          {
+            term: 'Keep',
+            meaning:
+              'Stops suggesting plans that sell this player, for when you back him more than the numbers do. Undo it in Filter.',
+          },
         ],
       },
       {
@@ -334,6 +339,11 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           {
             term: 'Position',
             meaning: 'Only suggest swaps in the positions you tick.',
+          },
+          {
+            term: 'Keep players',
+            meaning:
+              'Plans never sell anyone you tick. Remembered on this device until you untick them.',
           },
         ],
       },

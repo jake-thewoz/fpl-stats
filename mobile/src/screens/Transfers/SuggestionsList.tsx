@@ -17,11 +17,16 @@ import { makeStyles } from './styles';
 export function SuggestionsList({
   response,
   playersById,
+  keptPlayers,
+  onKeepPlayer,
   refreshing,
   onRefresh,
 }: {
   response: TransferSuggestionsResponse;
   playersById: Map<number, Player>;
+  /** Squad players the suggestions were told not to sell. */
+  keptPlayers: readonly Player[];
+  onKeepPlayer: (id: number) => void;
   refreshing: boolean;
   onRefresh: () => Promise<void>;
 }) {
@@ -48,6 +53,7 @@ export function SuggestionsList({
             isTopRanked={index === 0}
             isExpanded={expandedKey === key}
             onToggle={() => toggleExpand(key)}
+            onKeepPlayer={onKeepPlayer}
           />
         );
       }}
@@ -61,6 +67,7 @@ export function SuggestionsList({
           }
           maxTransfers={response.max_transfers_considered}
           freehitActive={response.freehit_active}
+          keptPlayers={keptPlayers}
         />
       }
       contentContainerStyle={styles.listContent}
@@ -76,6 +83,7 @@ function Header({
   freeTransfersEdited,
   maxTransfers,
   freehitActive,
+  keptPlayers,
 }: {
   horizonGwIds: number[];
   currentSquadXp: number | undefined;
@@ -83,6 +91,7 @@ function Header({
   freeTransfersEdited: boolean;
   maxTransfers: number;
   freehitActive: boolean;
+  keptPlayers: readonly Player[];
 }) {
   const styles = useThemedStyles(makeStyles);
 
@@ -104,6 +113,11 @@ function Header({
           ? ` · your squad as it is: ${currentSquadXp.toFixed(1)} xP`
           : ''}
       </Text>
+      {keptPlayers.length > 0 ? (
+        <Text style={styles.headerSub}>
+          Keeping {keptPlayers.map((p) => p.name).join(', ')}
+        </Text>
+      ) : null}
       <Text style={styles.headerHint}>
         Tap a card to compare the players. Net gains already include any points hit.
       </Text>

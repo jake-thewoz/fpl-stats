@@ -79,6 +79,8 @@ export const makeStyles = (colors: Colors) =>
     },
     chipTextActive: { color: colors.onAccent },
 
+    dialogScrollBody: { paddingBottom: spacing.xxxl },
+
     // Wraps a SegmentedControl inside a filter-dialog Section body.
     dialogControlBody: {
       flexDirection: 'row',
@@ -135,6 +137,22 @@ export const makeStyles = (colors: Colors) =>
       padding: spacing.lg,
       marginVertical: spacing.sm,
       gap: spacing.md,
+    },
+    // The always-visible part of a card, which expands it on tap.
+    cardToggle: { gap: spacing.md },
+    // "Keep <player>" under an expanded move's compare table.
+    keepBtn: {
+      alignSelf: 'flex-start',
+      marginTop: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.lg,
+      backgroundColor: colors.accentSoft,
+    },
+    keepBtnText: {
+      fontSize: fontSize.sm2,
+      fontWeight: '700',
+      color: colors.accentText,
     },
     cardTopRanked: {
       borderColor: mixHex(colors.surface, colors.good, TOP_RANKED_BORDER_MIX),

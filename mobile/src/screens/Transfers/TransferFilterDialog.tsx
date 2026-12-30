@@ -1,4 +1,5 @@
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import type { Player } from '../../api/players';
 import { CheckRow } from '../../components/dialog/CheckRow';
 import { DialogShell } from '../../components/dialog/DialogShell';
 import { Section } from '../../components/dialog/Section';
@@ -8,8 +9,8 @@ import { useThemedStyles } from '../../theme';
 import { makeStyles } from './styles';
 
 /**
- * Filter dialog for the Transfers tab: free-transfer count and the
- * position set to draw suggestions from.
+ * Filter dialog for the Transfers tab: free-transfer count, the position
+ * set to draw suggestions from, and the squad players never to sell.
  */
 
 export type Position = {
@@ -33,6 +34,10 @@ type Props = {
   positions: readonly Position[];
   selectedPositions: readonly number[];
   onTogglePosition: (id: number) => void;
+  /** The user's squad, or empty while it loads. */
+  squadPlayers: readonly Player[];
+  keptIds: readonly number[];
+  onToggleKept: (id: number) => void;
   hasActiveFilters: boolean;
   onClearAll: () => void;
 };
@@ -46,6 +51,9 @@ export function TransferFilterDialog({
   positions,
   selectedPositions,
   onTogglePosition,
+  squadPlayers,
+  keptIds,
+  onToggleKept,
   hasActiveFilters,
   onClearAll,
 }: Props) {
@@ -62,30 +70,50 @@ export function TransferFilterDialog({
       leftAction={{ label: 'Reset', onPress: onClearAll, disabled: !hasActiveFilters }}
       rightAction={{ label: 'Done', onPress: onClose }}
     >
-      <Section title="Free transfers" hint={freeTransfersHint}>
-        {freeTransfers === undefined ? null : (
-          <View style={styles.dialogControlBody}>
-            <SegmentedControl
-              options={FREE_TRANSFER_SEGMENTS}
-              value={freeTransfers}
-              onChange={onChangeFreeTransfers}
+      <ScrollView contentContainerStyle={styles.dialogScrollBody}>
+        <Section title="Free transfers" hint={freeTransfersHint}>
+          {freeTransfers === undefined ? null : (
+            <View style={styles.dialogControlBody}>
+              <SegmentedControl
+                options={FREE_TRANSFER_SEGMENTS}
+                value={freeTransfers}
+                onChange={onChangeFreeTransfers}
+              />
+            </View>
+          )}
+        </Section>
+        <Section
+          title="Position"
+          hint="Leave all unchecked to see suggestions across every position."
+        >
+          {positions.map((p) => (
+            <CheckRow
+              key={p.id}
+              label={p.label}
+              checked={selectedPositions.includes(p.id)}
+              onPress={() => onTogglePosition(p.id)}
             />
-          </View>
-        )}
-      </Section>
-      <Section
-        title="Position"
-        hint="Leave all unchecked to see suggestions across every position."
-      >
-        {positions.map((p) => (
-          <CheckRow
-            key={p.id}
-            label={p.label}
-            checked={selectedPositions.includes(p.id)}
-            onPress={() => onTogglePosition(p.id)}
-          />
-        ))}
-      </Section>
+          ))}
+        </Section>
+        <Section
+          title="Keep players"
+          hint={
+            squadPlayers.length === 0
+              ? 'Your squad appears here once it loads.'
+              : "Tick anyone you don't want to sell. They stay ticked until you change it."
+          }
+        >
+          {squadPlayers.map((p) => (
+            <CheckRow
+              key={p.id}
+              label={p.name}
+              hint={`${p.team} · ${p.position}`}
+              checked={keptIds.includes(p.id)}
+              onPress={() => onToggleKept(p.id)}
+            />
+          ))}
+        </Section>
+      </ScrollView>
     </DialogShell>
   );
 }

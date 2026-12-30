@@ -301,9 +301,11 @@ def _event(
     positions=None,
     max_transfers=None,
     free_transfers=None,
+    keep=None,
 ):
     qs: dict[str, str] | None = None
-    if any(p is not None for p in (horizon, positions, max_transfers, free_transfers)):
+    params = (horizon, positions, max_transfers, free_transfers, keep)
+    if any(p is not None for p in params):
         qs = {}
         if horizon is not None:
             qs["horizon"] = str(horizon)
@@ -313,6 +315,8 @@ def _event(
             qs["max_transfers"] = str(max_transfers)
         if free_transfers is not None:
             qs["free_transfers"] = str(free_transfers)
+        if keep is not None:
+            qs["keep"] = keep
     return {
         "pathParameters": {"teamId": team_id},
         "queryStringParameters": qs,
@@ -770,6 +774,50 @@ def test_position_filter_mixed_valid_and_garbage_keeps_valid(mock_table):
     body = _body(lambda_handler(_event(positions="2,not-a-number,3", max_transfers=1), None))
     assert all(s["out"]["position_id"] in (2, 3) for s in _moves_in(body))
     assert len(_moves_in(body)) > 0
+
+
+def test_position_filter_still_counts_the_whole_squad_per_team(mock_table):
+    """Three midfielders from team 6 rule out CheapDef2 (team 6), the only
+    DEF upgrade, even when the filter is DEF only."""
+    midfielders = [_player(i, f"Mid{i}", 6, 3, 60) for i in (601, 602, 603)]
+    bootstrap = {
+        **BOOTSTRAP_DATA,
+        "players": [*BOOTSTRAP_DATA["players"], *midfielders],
+    }
+    pick = PICKS_CACHE["picks"][0]
+    squad_ids = [401, 601, 602, 603]
+    picks = {**PICKS_CACHE, "picks": [{**pick, "element": i} for i in squad_ids]}
+
+    def get_item(Key):
+        if Key["pk"] == "fpl#bootstrap":
+            return {"Item": _cached_item(Key["pk"], Key["sk"], bootstrap)}
+        if "#gw#" in Key["pk"]:
+            return {"Item": _cached_item(Key["pk"], Key["sk"], picks)}
+        return _ddb_get_item_default(Key)
+    mock_table.get_item.side_effect = get_item
+
+    body = _body(lambda_handler(_event(positions="2"), None))
+    assert body["bundles"] == []
+
+
+# ---------------------------------------------------------------------------
+# Kept players (`?keep=101,205`)
+# ---------------------------------------------------------------------------
+
+
+def test_kept_player_is_never_sold(mock_table):
+    """CheapDef (401) is the only sale the default bank allows."""
+    body = _body(lambda_handler(_event(keep="401"), None))
+    assert body["bundles"] == []
+    # He's still in the squad, so its xP doesn't change.
+    assert body["current_squad_xp"] == 52.0
+
+
+def test_keep_ignores_garbage_and_players_outside_the_squad(mock_table):
+    unfiltered = _body(lambda_handler(_event(), None))
+    body = _body(lambda_handler(_event(keep="abc,,-4,503"), None))
+    assert body == unfiltered
+    assert body["bundles"]
 
 
 # ---------------------------------------------------------------------------
