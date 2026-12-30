@@ -65,7 +65,7 @@ export type JoinedPlayer = {
   /** The club's next few gameweeks of fixtures, one slot per gameweek.
    *  null while fixtures load or if the club is missing from them. */
   fixtures: readonly GameweekFixtures[] | null;
-  /** Average FPL difficulty of `fixtures`, for sorting and filtering. */
+  /** Average difficulty of `fixtures` for this position, for sorting and filtering. */
   fixture_difficulty: number | null;
   /** The gameweek grid's cells, nearest gameweek first. Empty when the
    *  screen doesn't show the grid. */

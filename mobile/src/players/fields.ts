@@ -376,7 +376,7 @@ export const FIELD_DEFS: Record<FieldKey, FieldDef> = {
     label: 'Fixtures (next 3 GWs)',
     shortLabel: 'Next 3',
     description:
-      "The next three opponents, coloured by FPL's difficulty rating from easy (mint) to hard (coral). Capitals mean a home game. Sorting and filtering use the average rating, with a blank gameweek counted as the hardest.",
+      'The next three opponents, coloured from easy (mint) to hard (coral) by our own ratings: how likely a clean sheet is for goalkeepers and defenders, how easy it is to score for midfielders and forwards. Capitals mean a home game. Tap one for the detail. Sorting and filtering use the average on a scale of 1 to 5, with a blank gameweek counted as the hardest.',
     defaultSortDir: 'asc',
     accessor: (p) => p.fixture_difficulty,
     format: fmtNumber,

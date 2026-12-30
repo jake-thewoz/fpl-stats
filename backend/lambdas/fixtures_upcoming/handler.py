@@ -1,7 +1,10 @@
 """GET /fixtures/upcoming.
 
-Every club's fixtures for the next few gameweeks, with FPL's own 1-5
-fixture difficulty rating (FDR) from that club's side. Mobile joins it to
+Every club's fixtures for the next few gameweeks, from that club's side,
+with FPL's own 1-5 difficulty and our ``outlook``: expected goals each way
+and a 1-5 difficulty each for attackers and defenders. ``outlook`` is null
+before the first ratings are stored and past the first five gameweeks,
+where a forecast says little and only fixture counts are used. Mobile joins it to
 players by club short name to draw the fixture strip on player rows, and
 uses the club ids to map an entry's ``favourite_team`` to a club.
 
@@ -31,6 +34,7 @@ from typing import Any
 import boto3
 from boto3.dynamodb.conditions import Key
 
+from fixture_outlook import FixtureOutlook, club_codes, read_club_ratings, team_fixture_outlook
 from schemas import SCHEMA_VERSION, Bootstrap, Fixture, utc_now
 from xp_compute import fixtures_in_gw_for_team, upcoming_gameweek_ids
 
@@ -86,13 +90,21 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     )
     short_names_by_id = {t.id: t.short_name for t in bootstrap.teams}
 
+    ratings = read_club_ratings(table)
+    codes = club_codes(bootstrap.teams)
+    rated_gameweeks = gameweeks[:UPCOMING_GAMEWEEK_COUNT] if ratings else []
+
     teams = [
         {
             "id": team.id,
             "short_name": team.short_name,
             "fixtures": [
                 [
-                    _club_fixture(fixture, team.id, short_names_by_id)
+                    _club_fixture(
+                        fixture, team.id, short_names_by_id,
+                        team_fixture_outlook(ratings, fixture, team.id, codes)
+                        if gameweek in rated_gameweeks else None,
+                    )
                     for fixture in _by_kickoff(
                         fixtures_in_gw_for_team(fixtures, team.id, gameweek)
                     )
@@ -159,6 +171,7 @@ def _club_fixture(
     fixture: Fixture,
     team_id: int,
     short_names_by_id: dict[int, str],
+    outlook: FixtureOutlook | None,
 ) -> dict[str, Any]:
     is_home = fixture.team_h == team_id
     opponent_id = fixture.team_a if is_home else fixture.team_h
@@ -167,4 +180,12 @@ def _club_fixture(
         "is_home": is_home,
         "difficulty": fixture.team_h_difficulty if is_home else fixture.team_a_difficulty,
         "kickoff_time": fixture.kickoff_time,
+        "outlook": None if outlook is None else {
+            "expected_scored": round(outlook.expected_scored, 2),
+            "expected_conceded": round(outlook.expected_conceded, 2),
+            "clean_sheet_chance": round(outlook.clean_sheet_chance, 3),
+            "scored_vs_usual": round(outlook.scored_vs_usual, 3),
+            "attack_difficulty": round(outlook.attack_difficulty, 2),
+            "defence_difficulty": round(outlook.defence_difficulty, 2),
+        },
     }

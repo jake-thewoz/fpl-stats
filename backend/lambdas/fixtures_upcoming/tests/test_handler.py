@@ -17,6 +17,7 @@ from handler import (  # noqa: E402
     UPCOMING_GAMEWEEK_COUNT,
     lambda_handler,
 )
+from fixture_outlook import CLUB_RATINGS_KEY  # noqa: E402
 from schemas import SCHEMA_VERSION  # noqa: E402
 
 
@@ -114,19 +115,22 @@ def mock_table():
         yield table
 
 
-def _wire_get_item(table: MagicMock, bootstrap: dict | None, fixtures: dict | None):
+def _wire_get_item(table: MagicMock, bootstrap: dict | None, fixtures: dict | None,
+                   ratings: dict | None = None):
     def side_effect(*, Key: dict):
         if Key == BOOTSTRAP_KEY:
             return {"Item": bootstrap} if bootstrap is not None else {}
         if Key == FIXTURES_KEY:
             return {"Item": fixtures} if fixtures is not None else {}
+        if Key == CLUB_RATINGS_KEY:
+            return {"Item": ratings} if ratings is not None else {}
         raise AssertionError(f"Unexpected key: {Key}")
     table.get_item.side_effect = side_effect
 
 
 def _body(table: MagicMock, fixtures: list[dict], event: dict | None = None,
-          **bootstrap_kwargs) -> dict:
-    _wire_get_item(table, _bootstrap_item(**bootstrap_kwargs), _fixtures_item(fixtures))
+          ratings: dict | None = None, **bootstrap_kwargs) -> dict:
+    _wire_get_item(table, _bootstrap_item(**bootstrap_kwargs), _fixtures_item(fixtures), ratings)
     result = lambda_handler(event or {}, None)
     assert result["statusCode"] == 200
     return json.loads(result["body"])
@@ -155,12 +159,14 @@ def test_each_side_sees_its_own_opponent_venue_and_difficulty(mock_table):
         "is_home": True,
         "difficulty": 2,
         "kickoff_time": "2025-08-23T14:00:00Z",
+        "outlook": None,
     }]
     assert _team(body, "AVL")["fixtures"][0] == [{
         "opponent": "ARS",
         "is_home": False,
         "difficulty": 5,
         "kickoff_time": "2025-08-23T14:00:00Z",
+        "outlook": None,
     }]
 
 
@@ -279,3 +285,44 @@ def test_cup_blanks_stored_before_replay_weeks_still_serve(mock_table) -> None:
     mock_table.query.return_value = {"Items": [item]}
 
     assert _body(mock_table, [])["cup_blanks"][0]["replay_gameweeks"] == []
+
+
+# Villa concede and score twice what an average club does.
+RATINGS_ITEM = {
+    **CLUB_RATINGS_KEY,
+    "schema_version": SCHEMA_VERSION,
+    "league_home_goals": Decimal("1.6"),
+    "league_away_goals": Decimal("1.2"),
+    "attack": {"3": Decimal("1"), "7": Decimal("2"), "94": Decimal("1")},
+    "defence": {"3": Decimal("1"), "7": Decimal("2"), "94": Decimal("1")},
+}
+
+
+def test_outlook_rates_a_fixture_for_each_side(mock_table):
+    body = _body(mock_table, [_fixture(300, event=3, team_h=ARSENAL, team_a=VILLA)],
+                 ratings=RATINGS_ITEM)
+
+    arsenal = _team(body, "ARS")["fixtures"][0][0]["outlook"]
+    villa = _team(body, "AVL")["fixtures"][0][0]["outlook"]
+    assert arsenal["expected_scored"] == villa["expected_conceded"] == 3.2
+    assert arsenal["expected_conceded"] == villa["expected_scored"] == 2.4
+    assert arsenal["clean_sheet_chance"] == pytest.approx(0.091)
+    # Good for Arsenal's attackers and bad for their defenders.
+    assert (arsenal["attack_difficulty"], arsenal["defence_difficulty"]) == (1, 5)
+
+
+def test_outlook_stops_after_the_default_window(mock_table):
+    body = _body(mock_table, [
+        _fixture(300, event=7, team_h=ARSENAL, team_a=VILLA),
+        _fixture(301, event=8, team_h=ARSENAL, team_a=VILLA),
+    ], event={"queryStringParameters": {"count": "38"}}, ratings=RATINGS_ITEM)
+
+    run = _team(body, "ARS")["fixtures"]
+    assert run[4][0]["outlook"] is not None
+    assert run[5][0]["outlook"] is None
+
+
+def test_ratings_from_another_schema_are_ignored(mock_table):
+    body = _body(mock_table, [_fixture(300, event=3, team_h=ARSENAL, team_a=VILLA)],
+                 ratings={**RATINGS_ITEM, "schema_version": SCHEMA_VERSION + 1})
+    assert _team(body, "ARS")["fixtures"][0][0]["outlook"] is None

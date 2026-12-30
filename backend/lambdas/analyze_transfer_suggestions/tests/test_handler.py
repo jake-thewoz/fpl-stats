@@ -405,6 +405,30 @@ def test_enriched_player_carries_form_and_fixture_signals(mock_table):
     assert s["in"]["avg_upcoming_difficulty"] == 3.0
 
 
+def test_club_ratings_replace_fpl_difficulty_by_position(mock_table):
+    """Same matches, but Team 4's opponent scores freely and leaks goals:
+    hard for a defender there, easy for the midfielder facing Team 4's."""
+    clubs = [str(code) for code in range(1, 7)]
+    ratings = {
+        "schema_version": 1,
+        "league_home_goals": Decimal("1.5"), "league_away_goals": Decimal("1.5"),
+        "attack": {club: Decimal("2" if club == "3" else "1") for club in clubs},
+        "defence": {club: Decimal("2" if club == "4" else "1") for club in clubs},
+    }
+
+    def get_item(Key):
+        if Key["pk"] == "analytics#club_ratings":
+            return {"Item": ratings}
+        return _ddb_get_item_default(Key)
+
+    mock_table.get_item.side_effect = get_item
+    moves = _moves_in(_body(lambda_handler(_event(), None)))
+    difficulty = {side["player_id"]: side["avg_upcoming_difficulty"]
+                  for move in moves for side in (move["out"], move["in"])}
+    assert difficulty[401] == 5
+    assert 2.5 < difficulty[503] < 3.5
+
+
 def test_enriched_player_handles_null_fixture_signals(mock_table):
     """When a player's analytics#player_form row has null
     avg_upcoming_difficulty (no upcoming fixtures with known

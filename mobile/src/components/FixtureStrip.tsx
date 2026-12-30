@@ -1,9 +1,15 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 import type { ClubFixture } from '../api/fixturesUpcoming';
-import { opponentLabel, type GameweekFixtures } from '../fixtures/upcoming';
-import { fixtureDifficultyColor } from '../transfers/scoring';
 import {
+  fixtureDifficulty,
+  hasOutlook,
+  opponentLabel,
+  type GameweekFixtures,
+} from '../fixtures/upcoming';
+import { difficultyLabel, fixtureDifficultyColor } from '../transfers/scoring';
+import {
+  effects,
   fontSize,
   radius,
   spacing,
@@ -23,46 +29,70 @@ const CHIP_TEXT_SIZE = 10;
 type Props = {
   /** One slot per upcoming gameweek; null while fixtures load. */
   fixtures: readonly GameweekFixtures[] | null;
+  /** Whose difficulty colours the chips; null for the club as a whole. */
+  position: string | null;
+  /** Tapping a gameweek whose fixtures have an outlook. */
+  onPressFixtures: (fixtures: GameweekFixtures) => void;
 };
 
 /**
- * A player's next few fixtures as small chips coloured by FPL difficulty,
- * mint (easy) to coral (hard). Capitals mark a home game. A double
+ * A player's next few fixtures as small chips coloured by how hard they
+ * are for the position, mint (easy) to coral (hard). The strip fills its
+ * parent's height, so the tap target is the whole table row. Capitals mark a home game. A double
  * gameweek stacks two chips; a blank gameweek is an outlined empty chip.
  */
-export function FixtureStrip({ fixtures }: Props) {
+export function FixtureStrip({ fixtures, position, onPressFixtures }: Props) {
   const styles = useThemedStyles(makeStyles);
 
   if (fixtures == null) {
     return <Text style={styles.missing}>—</Text>;
   }
   return (
-    <View style={styles.strip} accessible accessibilityLabel={describeRun(fixtures)}>
+    <View style={styles.strip}>
       {fixtures.map((gameweek, index) => (
-        <View key={index} style={styles.slot}>
-          {gameweek.length === 0 ? (
-            <View style={[styles.chip, styles.singleChip, styles.blankChip]}>
-              <Text style={styles.blankText}>—</Text>
-            </View>
-          ) : (
-            gameweek.map((fixture, fixtureIndex) => (
-              <FixtureChip
-                key={fixtureIndex}
-                fixture={fixture}
-                isDouble={gameweek.length > 1}
-              />
-            ))
-          )}
-        </View>
+        <Pressable
+          key={index}
+          onPress={() => onPressFixtures(gameweek)}
+          disabled={!hasOutlook(gameweek)}
+          style={({ pressed }) => [styles.tapTarget, pressed && effects.pressedSubtle]}
+          accessibilityRole="button"
+          accessibilityLabel={describeGameweek(gameweek, position)}
+          accessibilityHint="Shows the fixture's expected goals"
+        >
+          <View style={styles.slot}>
+            {gameweek.length === 0 ? (
+              <View style={[styles.chip, styles.singleChip, styles.blankChip]}>
+                <Text style={styles.blankText}>—</Text>
+              </View>
+            ) : (
+              gameweek.map((fixture, fixtureIndex) => (
+                <FixtureChip
+                  key={fixtureIndex}
+                  fixture={fixture}
+                  position={position}
+                  isDouble={gameweek.length > 1}
+                />
+              ))
+            )}
+          </View>
+        </Pressable>
       ))}
     </View>
   );
 }
 
-function FixtureChip({ fixture, isDouble }: { fixture: ClubFixture; isDouble: boolean }) {
+function FixtureChip({
+  fixture,
+  position,
+  isDouble,
+}: {
+  fixture: ClubFixture;
+  position: string | null;
+  isDouble: boolean;
+}) {
   const styles = useThemedStyles(makeStyles);
   const { colors } = useTheme();
-  const tone = fixtureDifficultyColor(fixture.difficulty, colors);
+  const tone = fixtureDifficultyColor(fixtureDifficulty(fixture, position), colors);
 
   return (
     <View
@@ -79,27 +109,23 @@ function FixtureChip({ fixture, isDouble }: { fixture: ClubFixture; isDouble: bo
   );
 }
 
-function describeRun(fixtures: readonly GameweekFixtures[]): string {
-  const slots = fixtures.map((gameweek) =>
-    gameweek.length === 0
-      ? 'no fixture'
-      : gameweek
-          .map((fixture) => {
-            const venue = fixture.is_home ? 'home' : 'away';
-            const rating =
-              fixture.difficulty == null ? 'unrated' : `difficulty ${fixture.difficulty}`;
-            return `${fixture.opponent ?? 'unknown'} ${venue}, ${rating}`;
-          })
-          .join(' and '),
-  );
-  return `Next fixtures: ${slots.join('; ')}`;
+function describeGameweek(fixtures: GameweekFixtures, position: string | null): string {
+  if (fixtures.length === 0) return 'No fixture';
+  return fixtures
+    .map((fixture) => {
+      const venue = fixture.is_home ? 'home' : 'away';
+      const difficulty = fixtureDifficulty(fixture, position);
+      const rating = difficulty == null ? 'unrated' : difficultyLabel(difficulty);
+      return `${fixture.opponent ?? 'unknown'} ${venue}, ${rating}`;
+    })
+    .join(' and ');
 }
 
 const makeStyles = (colors: Colors) =>
   StyleSheet.create({
-    strip: { flexDirection: 'row', gap: spacing.hairline },
+    strip: { flex: 1, flexDirection: 'row', gap: spacing.hairline },
+    tapTarget: { flex: 1, minHeight: SLOT_HEIGHT, justifyContent: 'center' },
     slot: {
-      flex: 1,
       height: SLOT_HEIGHT,
       justifyContent: 'center',
       gap: spacing.hairline,

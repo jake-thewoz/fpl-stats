@@ -795,3 +795,12 @@ def test_club_ratings_drive_clean_sheets(mock_table) -> None:
     writer.reset_mock()
     against_strong = _clean_sheet_xp_with_past_results(writer, season(4))
     assert against_strong[101] < against_weak[101]
+
+
+def test_stores_a_rating_for_every_club(mock_table) -> None:
+    table, _ = mock_table
+    lambda_handler({}, None)
+    item = table.put_item.call_args.kwargs["Item"]
+    codes = {str(team["code"]) for team in BOOTSTRAP_DATA["teams"]}
+    assert item["pk"] == "analytics#club_ratings"
+    assert set(item["attack"]) == set(item["defence"]) == codes

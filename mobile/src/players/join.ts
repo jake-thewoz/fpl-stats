@@ -49,7 +49,7 @@ export function toJoinedPlayer(
     expected_goals: player.expected_goals,
     expected_assists: player.expected_assists,
     cost_change_event: player.cost_change_event,
-    ...playerFixtureFields(upcoming, player.team),
+    ...playerFixtureFields(upcoming, player.team, player.position),
     gameweeks: gameweekCells(gridGameweeks, xp?.xp_by_gw, upcoming, player.team),
     stats: stats ?? null,
   };

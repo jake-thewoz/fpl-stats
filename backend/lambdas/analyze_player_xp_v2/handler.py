@@ -33,6 +33,10 @@ Output row
     components:      per-component breakdown, plus ``rates`` and
                      ``fixtures`` sub-maps for explainability.
 
+The club ratings themselves go to ``analytics#club_ratings``, which the
+fixture colours and the fixture detail are drawn from
+(``fixture_outlook``).
+
 Skipped players (blank GW for their team) are NOT written — same
 convention as v1. A reader missing a row knows "no fixture this GW";
 a row with xp=0 would mean "predicted to score nothing", a different
@@ -63,6 +67,7 @@ from compute import (
     player_difficulty,
     rate_league,
 )
+from fixture_outlook import club_codes, write_club_ratings
 from ddb_prune import prune_partition, sort_keys_in_partition
 from match_window import get_match_window
 from team_ratings import load_past_results
@@ -280,11 +285,12 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             teams=bootstrap.teams, fixtures=fixtures, history_rows=history_rows,
             past_results=load_past_results(), today=now.date(),
         ),
-        code_by_team_id={team.id: team.code for team in bootstrap.teams},
+        code_by_team_id=club_codes(bootstrap.teams),
         team_xgc_by_team_id=team_xgc_by_team,
     )
 
     computed_at = now.isoformat()
+    write_club_ratings(table, league.ratings, computed_at)
     written = 0
     skipped_blank = 0
     stored_sort_keys = sort_keys_in_partition(table, PLAYER_XP_PK)
