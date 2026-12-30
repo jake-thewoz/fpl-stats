@@ -53,6 +53,7 @@ Stack outputs: `ApiBaseUrl`, `CacheTableName`, `SnapshotsBucketName`, `IngestFpl
 | --- | --- | --- | --- |
 | `ingest_fpl` | every 30 min | 256 MB / 60 s | Fetches `bootstrap-static` and `fixtures` (both or nothing). Writes raw JSON to S3 first, then a slim pydantic-validated subset to `fpl#bootstrap` and `fpl#fixtures`, plus the extra per-player stats to `fpl#player_stats`. |
 | `ingest_player_history` | daily 02:00 | 256 MB / 5 min | Calls `element-summary/{id}` for every player (~700, 50 ms apart). Replaces each player's history rows and deletes ids no longer in bootstrap, which is how the yearly id renumbering is handled (#158). Also writes each player's return rates to `fpl#player_returns` (#266), and each finished match's xG per side, summed from its players, to `fpl#fixture_xg`. |
+| `ingest_cups` | daily 05:00 | 1024 MB / 60 s | Reads both cups' ties from their Wikipedia articles (FPL and the free football APIs don't have them), simulates the rounds left and stores each club's chance of blanking in the gameweeks the EFL Cup final and FA Cup semi-finals fall on (#312). |
 | `analyze_player_form` | daily 04:00 | 256 MB / 60 s | Rolling form over the last 5 GWs and difficulty of the next 5 fixtures (FPL's difficulty rating; ClubELO was dropped in #167). Still calls FPL's `event/{gw}/live` directly (#150). |
 | `analyze_player_xp_v2` | daily 04:30 and 16:00 | 512 MB / 60 s | The 16:00 run catches injury flags FPL updates after Friday press conferences, before evening deadlines (#260). Skips if any match kicked off in the last 2 hours (`match_window.py`). Otherwise scans ~21k history rows and writes xP for the next 5 gameweeks whose deadline is still ahead. See [xP model](xp-model.md). |
 
@@ -70,6 +71,7 @@ Every writer **prunes what it didn't produce** (`ddb_prune` in the layer): depar
 | `fpl#player_returns` | `latest` | `ingest_player_history` | `players_stats` | daily |
 | `fpl#fixture_xg` | `latest` | `ingest_player_history` | `league_table` | daily |
 | `fpl#player_history#{id}` | `gw#{round:03d}#fixture#{fixture}`, `season_summary#{season}` | `ingest_player_history` | xP analyzer, transfers, offline fit scripts | daily |
+| `cup#blanks` | `EFL Cup`, `FA Cup` | `ingest_cups` | `fixtures_upcoming` | daily |
 | `analytics#player_form` | `{player_id}` | `analyze_player_form` | `analytics_player_form`, transfers | daily |
 | `analytics#player_xp_v2` | `{player_id}` | `analyze_player_xp_v2` | `analytics_players_xp`, transfers | daily |
 | `league#live_fixtures` | `latest` | `league_table` | same | TTL 60 s; fetched only while a match is in its live window or still in play |

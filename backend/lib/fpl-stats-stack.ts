@@ -186,6 +186,18 @@ export class FplStatsStack extends cdk.Stack {
     );
     cacheTable.grantReadWriteData(ingestPlayerHistoryFn);
 
+    const ingestCupsFn = new FplPythonFunction(this, 'IngestCups', {
+      name: 'ingest_cups',
+      description:
+        'Scheduled daily ingestion — reads cup ties from Wikipedia and stores each club\'s chance of a cup-driven blank gameweek.',
+      environment: {
+        CACHE_TABLE_NAME: cacheTable.tableName,
+      },
+      timeout: cdk.Duration.seconds(60),
+      layers: [fplSchemasLayer],
+    });
+    cacheTable.grantReadWriteData(ingestCupsFn);
+
     const gameweekCurrentFn = new FplPythonFunction(this, 'GameweekCurrent', {
       name: 'gameweek_current',
       description: 'Read API — returns current gameweek + its fixtures.',
@@ -424,6 +436,13 @@ export class FplStatsStack extends cdk.Stack {
       targets: [new LambdaTarget(ingestPlayerHistoryFn)],
     });
 
+    // After the evening's cup ties, once editors have filled in the scores.
+    new Rule(this, 'IngestCupsSchedule', {
+      description: 'Trigger cup-tie ingestion daily at 05:00 UTC.',
+      schedule: Schedule.cron({ minute: '0', hour: '5' }),
+      targets: [new LambdaTarget(ingestCupsFn)],
+    });
+
     new Rule(this, 'AnalyzePlayerFormSchedule', {
       description:
         'Trigger player-form analyzer daily at 04:00 UTC (post-match quiet window).',
@@ -488,6 +507,22 @@ export class FplStatsStack extends cdk.Stack {
         treatMissingData: TreatMissingData.NOT_BREACHING,
       });
     ingestPlayerHistoryErrorsAlarm.addAlarmAction(new SnsAction(alertsTopic));
+
+    const ingestCupsErrorsAlarm = ingestCupsFn
+      .metricErrors({
+        period: cdk.Duration.hours(24),
+        statistic: 'Sum',
+      })
+      .createAlarm(this, 'IngestCupsErrorsAlarm', {
+        alarmDescription:
+          'Cup ingestion errored on two consecutive daily runs — a cup article may have changed shape, so predicted blank gameweeks are stale.',
+        threshold: 1,
+        evaluationPeriods: 2,
+        datapointsToAlarm: 2,
+        comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: TreatMissingData.NOT_BREACHING,
+      });
+    ingestCupsErrorsAlarm.addAlarmAction(new SnsAction(alertsTopic));
 
     const analyzePlayerFormErrorsAlarm = analyzePlayerFormFn
       .metricErrors({

@@ -2,6 +2,7 @@ import { View } from 'react-native';
 import { Text } from '../../../components/Text';
 import {
   type GameweekFixtureCount,
+  type LikelyBlanks,
   unusualGameweeks,
 } from '../../../chips/fixtureCounts';
 import { mixHex, useTheme, useThemedStyles } from '../../../theme';
@@ -10,13 +11,17 @@ import { CALENDAR_COLUMNS, FIXTURE_TINT, chunk, makeStyles } from './styles';
 /**
  * The squad's fixtures in every gameweek left (#307): one tile a week
  * with its fixture count, mint where the squad doubles, coral where it
- * blanks, then who. The long-range bench boost and free hit signal.
+ * blanks, then who. Blanks the cups are likely to cause (#312) follow
+ * separately, as they're predictions. The long-range bench boost and
+ * free hit signal.
  */
 export function FixturesCard({
   counts,
+  likely,
   squadSize,
 }: {
   counts: readonly GameweekFixtureCount[];
+  likely: readonly LikelyBlanks[];
   squadSize: number;
 }) {
   const styles = useThemedStyles(makeStyles);
@@ -88,6 +93,30 @@ export function FixturesCard({
           </Text>
         </View>
       )}
+      {likely.length > 0 ? (
+        <View style={styles.fixtureList}>
+          <Text style={styles.fixtureRowWeek}>Likely, not announced</Text>
+          {likely.map((week) => (
+            <View key={week.gameweek} style={styles.fixtureRow}>
+              <Text style={styles.fixtureRowWeek}>GW{week.gameweek}</Text>
+              <View style={styles.fixtureRowBody}>
+                <Text style={styles.fixtureBlank}>
+                  About {Math.round(week.expected)} blank:{' '}
+                  <Text style={styles.fixtureNames}>
+                    {week.players
+                      .map(({ name, chance }) => `${name} ${Math.round(chance * 100)}%`)
+                      .join(', ')}
+                  </Text>
+                </Text>
+                <Text style={styles.muted}>{week.cause}</Text>
+              </View>
+            </View>
+          ))}
+          <Text style={styles.muted}>
+            Each lost match is replayed in another week, usually as a double.
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -13,6 +13,11 @@ two fixtures for a double.
 ``?count=N`` asks for more gameweeks, up to the whole season: the Plan
 tab counts the squad's fixtures to GW38 to spot doubles and blanks.
 
+``cup_blanks`` holds the blanks the cups are likely to cause that FPL
+hasn't announced (#312): per cup, the gameweek it lands on and each
+club's chance of losing its match. Written daily by ``ingest_cups``;
+empty until its first run.
+
 Cache never populated, or schema version drift, returns HTTP 503.
 """
 from __future__ import annotations
@@ -23,6 +28,7 @@ import os
 from typing import Any
 
 import boto3
+from boto3.dynamodb.conditions import Key
 
 from schemas import SCHEMA_VERSION, Bootstrap, Fixture, utc_now
 from xp_compute import fixtures_in_gw_for_team, upcoming_gameweek_ids
@@ -32,6 +38,7 @@ log.setLevel(logging.INFO)
 
 BOOTSTRAP_KEY = {"pk": "fpl#bootstrap", "sk": "latest"}
 FIXTURES_KEY = {"pk": "fpl#fixtures", "sk": "latest"}
+CUP_BLANKS_PK = "cup#blanks"
 
 # Five gameweeks: the Players tab's gameweek grid shows five; the fixture
 # strip column shows the first three.
@@ -99,7 +106,35 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "schema_version": SCHEMA_VERSION,
         "gameweeks": gameweeks,
         "teams": teams,
+        "cup_blanks": _cup_blanks(table, gameweeks, short_names_by_id),
     })
+
+
+def _cup_blanks(
+    table: Any, gameweeks: list[int], short_names_by_id: dict[int, str],
+) -> list[dict[str, Any]]:
+    """The stored cup predictions for the gameweeks asked for, soonest first."""
+    items = table.query(KeyConditionExpression=Key("pk").eq(CUP_BLANKS_PK)).get("Items", [])
+    predictions = [
+        item["data"] for item in items
+        if item.get("schema_version") == SCHEMA_VERSION and item["data"]["gameweek"] in gameweeks
+    ]
+    return [
+        {
+            "cup": prediction["cup"],
+            "stage": prediction["stage"],
+            "gameweek": int(prediction["gameweek"]),
+            "clubs": [
+                {
+                    "short_name": short_names_by_id[int(club["team_id"])],
+                    "probability": float(club["probability"]),
+                }
+                for club in prediction["clubs"]
+                if int(club["team_id"]) in short_names_by_id
+            ],
+        }
+        for prediction in sorted(predictions, key=lambda data: data["gameweek"])
+    ]
 
 
 def _parse_count(event: dict[str, Any]) -> int:
