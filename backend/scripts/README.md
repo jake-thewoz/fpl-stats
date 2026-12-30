@@ -376,11 +376,12 @@ python3 spikes/archive_flag_history.py
 python3 spikes/flag_history.py
 ```
 
-## `team_ratings.py` — our own club ratings (#226)
+## Our own club ratings (#226, #166)
 
-Gives every club an attack and a defence rating from past goals and xG,
+`team_ratings.py` in the shared layer gives every club an attack and a defence rating from past goals and xG,
 and turns them into both sides' expected goals for any match, as it stood
-on any past date. Offline for now: nothing in the app uses it yet.
+on any past date. The live xP uses it. `export_past_results.py` bundles
+the last two seasons' results for it; run it once a year.
 `season_archive.load_played_matches` reads the results it needs.
 
 `replay_accuracy.py --strength ratings` feeds them to xP.

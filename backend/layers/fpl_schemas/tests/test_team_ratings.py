@@ -1,8 +1,7 @@
 """Club ratings on small made-up leagues where the answer is known."""
 from __future__ import annotations
 
-import math
-import random
+import json
 from dataclasses import replace
 from datetime import date, timedelta
 from itertools import permutations
@@ -15,10 +14,11 @@ from team_ratings import (
     DAYS_BETWEEN_SEASONS,
     DEFAULT_SETTINGS,
     PlayedMatch,
-    goal_deviance,
+    load_past_results,
     match_xg,
     played_matches,
     rate_teams,
+    season_name,
 )
 
 SEASON, LAST_SEASON = "2025-26", "2024-25"
@@ -125,16 +125,47 @@ def test_played_matches_skips_unplayed_fixtures_and_sorts_by_day():
 def test_match_xg_sums_each_side_and_drops_matches_without_xg():
     def row(fixture, home, xg):
         return SimpleNamespace(fixture=fixture, was_home=home, expected_goals=xg)
-    season = SimpleNamespace(rows=[row(1, True, 0.5), row(1, True, 0.25), row(1, False, 0.1),
-                                   row(2, True, 0.0), row(2, False, None)])
-    assert match_xg(season) == {1: (0.75, 0.1)}
+    rows = [row(1, True, 0.5), row(1, True, 0.25), row(1, False, 0.1),
+            row(2, True, 0.0), row(2, False, None)]
+    assert match_xg(rows) == {1: (0.75, 0.1)}
 
 
-def test_deviance_is_lowest_at_the_true_rate():
-    assert goal_deviance(2.0, 2) == 0
-    assert goal_deviance(1.0, 0) == pytest.approx(2.0)
-    rng = random.Random(1)
-    goals = [sum(rng.random() < 1.4 / 1000 for _ in range(1000)) for _ in range(400)]
-    mean = sum(goals) / len(goals)
-    totals = {rate: sum(goal_deviance(rate, g) for g in goals) for rate in (mean / 2, mean, mean * 2)}
-    assert min(totals, key=totals.get) == mean and math.isfinite(totals[mean])
+def test_multipliers_are_expected_goals_over_the_usual():
+    matches = [_match(h, a, {"Strong": 3, "Average": 1, "Weak": 0}[h], {"Strong": 2, "Average": 1, "Weak": 0}[a])
+               for h, a in permutations(CLUBS, 2)]
+    ratings = _rate(matches, DEFAULT_SETTINGS)
+    home_goals, away_goals = ratings.expected_goals("Average", "Strong")
+    usual = ratings.league_goals * ratings.attack["Average"]
+    assert ratings.attack_multiplier("Average", "Strong", at_home=True) == pytest.approx(home_goals / usual)
+    assert ratings.concede_multiplier("Average", "Strong", at_home=True) == pytest.approx(
+        away_goals / ratings.league_goals)
+    assert ratings.concede_multiplier("Strong", "Average", at_home=False) == pytest.approx(
+        home_goals / ratings.league_goals)
+
+
+def test_season_name_comes_from_the_first_kickoff():
+    fixtures = [Fixture(id=i, team_h=1, team_a=2, finished=False, kickoff_time=kickoff)
+                for i, kickoff in enumerate(["2027-05-30T15:00:00Z", None, "2026-08-21T19:00:00Z"])]
+    assert season_name(fixtures) == "2026-27"
+    with pytest.raises(ValueError):
+        season_name([])
+
+
+def test_load_past_results_reads_the_exported_shape(tmp_path):
+    path = tmp_path / "results.json"
+    path.write_text(json.dumps({"matches_by_season": {
+        LAST_SEASON: [["2025-05-25", 3, 8, 2, 1, 1.8, 0.9], ["2025-05-25", 8, 3, 0, 0, None, None]]}}))
+    first, second = load_past_results(path)
+    assert first == PlayedMatch(LAST_SEASON, date(2025, 5, 25), 3, 8, 2, 1, 1.8, 0.9)
+    assert second.home_xg is None
+
+
+def test_bundled_results_are_whole_seasons():
+    by_season: dict[str, list[PlayedMatch]] = {}
+    for match in load_past_results():
+        by_season.setdefault(match.season, []).append(match)
+    assert len(by_season) == 2
+    for matches in by_season.values():
+        assert len(matches) == 380
+        assert len({match.home for match in matches}) == 20
+        assert all(match.home_xg is not None for match in matches)

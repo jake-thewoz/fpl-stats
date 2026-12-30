@@ -42,8 +42,19 @@ Points per 38-gameweek season compared with the old formula, ± one standard err
 - The ratings' gain is about one standard error, so luck could explain it. It came from the two earlier seasons; the last two are flat.
 - `ratings` was the better of two variants tried, which flatters it a little.
 
+## This season, unseen when the settings were chosen
+
+2026-27, GW5-18, against FPL's dated difficulty with the fixed formula. Change in the ranking of players who started, ± one standard error over the weeks:
+
+| | GK | DEF | MID | FWD | all four |
+|---|---|---|---|---|---|
+| 2026-27 (14 weeks) | -0.027 ± 0.028 | +0.019 ± 0.008 | +0.007 ± 0.002 | +0.009 ± 0.013 | +0.002 ± 0.009 |
+| four past seasons (135 weeks) | | | | | +0.015 ± 0.003 |
+
+Defenders and midfielders improve on unseen matches too. Goalkeepers are within noise, and 14 weeks can't settle the total. Goals themselves are predicted better than by league averages (deviance 1.162 against 1.228 over 138 matches).
+
 ## Decision
 
-Ship the fix. `ratings` is the candidate for production (#166): better rankings, a likely small gain, no sign of a loss.
+Ship the fix (#331), then `ratings` (#166): better rankings, a likely small gain, no sign of a loss.
 
 Run with `replay_accuracy.py --strength ...` and `replay_paired.py`; the old formula's points came from the previous `xp_v2.py` through `--save` and `--load`.

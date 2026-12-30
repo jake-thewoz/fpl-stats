@@ -53,6 +53,7 @@ from replay_predictions import FixtureStrength, FplDifficultyStrength, NeutralSt
 from season_archive import (  # noqa: E402
     ARCHIVE_SEASONS,
     load_archive_season,
+    load_club_codes,
     load_difficulty_versions,
     load_odds_csv,
     load_results_up_to,
@@ -146,7 +147,7 @@ def build_fixture_strength(name: str, season: str) -> FixtureStrength:
             return dated
         return RatingsStrength(
             played=load_results_up_to(season),
-            club_by_team_id={team_id: club for club, team_id in load_team_ids(season).items()},
+            club_by_team_id=load_club_codes(season),
             first_day=first_day,
             other_components=dated,
             concede_vs_league=name == RATINGS,

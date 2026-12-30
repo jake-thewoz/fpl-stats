@@ -177,7 +177,7 @@ FPL renumbers **player ids and fixture ids** every August. In 2026 this went unn
 **When FPL opens the new season (usually July):**
 
 - [ ] Add promoted clubs to `mobile/src/components/clubVisuals.ts` (keyed by `short_name`).
-- [ ] If our own Elo ratings (#166) have shipped, add promoted clubs to its mapping too.
+- [ ] Add the finished season to `ARCHIVE_SEASONS` in `backend/scripts/season_archive.py` once the archive has it, run `python3 export_past_results.py` there, and deploy. Without it the club ratings start the season a year out of date, and nothing fails to say so. Promoted clubs need no mapping.
 - [ ] Update `CUP_CLASHES` in `backend/lambdas/ingest_cups/handler.py`: the new season's Wikipedia article names and the EFL Cup final and FA Cup semi-final dates, and the `replay_days`. For the semi-finals that's the midweek before if no European quarter-finals are on then, otherwise the free midweeks 3-5 gameweeks later. Until then there are no predicted blanks.
 - [ ] Check FPL scoring rule changes (e.g. 25/26 added defensive contributions; 26/27 changed bonus scoring) and update the xP components if needed.
 - [ ] Check free-transfer rules in `analyze_transfer_suggestions` still match FPL's.

@@ -28,7 +28,7 @@ sys.path.insert(0, str(_THIS_DIR))
 from data import load_bootstrap, scan_player_history  # noqa: E402
 from schemas import Fixture  # noqa: E402
 from season_data import SeasonData, parse_archive_season, parse_fixtures  # noqa: E402
-from team_ratings import PlayedMatch, match_xg, played_matches  # noqa: E402
+from team_ratings import PlayedMatch, match_xg, played_matches, season_name  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +62,7 @@ ODDS_TEXT_ENCODING = "utf-8-sig"
 _SEASON_CODE_DIGITS = 2
 TEAM_NAME_COLUMN = "name"
 TEAM_ID_COLUMN = "id"
+TEAM_CODE_COLUMN = "code"
 
 
 def load_archive_season(season: str) -> SeasonData:
@@ -113,7 +114,7 @@ def load_current_season(table: Any) -> SeasonData:
         )
 
     return SeasonData(
-        season=_season_name(fixtures),
+        season=season_name(fixtures),
         rows=rows,
         position_by_player={player.id: player.element_type for player in bootstrap.players},
         team_by_player_round=team_by_player_round,
@@ -146,6 +147,12 @@ def load_odds_csv(season: str) -> str:
     return cached_path.read_text(encoding=ODDS_TEXT_ENCODING)
 
 
+def load_club_codes(season: str) -> dict[int, int]:
+    """Team id -> FPL's permanent club code, for a past season."""
+    reader = csv.DictReader(io.StringIO(_cached_archive_file(season, TEAMS_PATH)))
+    return {int(row[TEAM_ID_COLUMN]): int(row[TEAM_CODE_COLUMN]) for row in reader}
+
+
 def load_team_ids(season: str) -> dict[str, int]:
     """FPL club name -> team id for a past season."""
     reader = csv.DictReader(io.StringIO(_cached_archive_file(season, TEAMS_PATH)))
@@ -155,10 +162,9 @@ def load_team_ids(season: str) -> dict[str, int]:
 def load_played_matches(season: str) -> list[PlayedMatch]:
     """One past season's results for ``team_ratings``. Seasons before the
     expected-goals fields existed come back with goals only."""
-    club_by_team_id = {team_id: club for club, team_id in load_team_ids(season).items()}
     fixtures = parse_fixtures(_cached_archive_file(season, FIXTURES_PATH))
-    xg = match_xg(load_archive_season(season)) if season in ARCHIVE_SEASONS else None
-    return played_matches(season, fixtures, club_by_team_id, xg)
+    xg = match_xg(load_archive_season(season).rows) if season in ARCHIVE_SEASONS else None
+    return played_matches(season, fixtures, load_club_codes(season), xg)
 
 
 def load_results_up_to(season: str) -> list[PlayedMatch]:
@@ -227,12 +233,3 @@ def _cached_archive_file(season: str, relative_path: str) -> str:
         cached_path.parent.mkdir(parents=True, exist_ok=True)
         cached_path.write_bytes(body)
     return cached_path.read_text(encoding=ARCHIVE_TEXT_ENCODING)
-
-
-def _season_name(fixtures: list[Fixture]) -> str:
-    """``"2026-27"`` style name, from the year of the earliest kickoff."""
-    kickoffs = sorted(fixture.kickoff_time for fixture in fixtures if fixture.kickoff_time)
-    if not kickoffs:
-        raise RuntimeError("No fixture has a kickoff time, so the season can't be named.")
-    start_year = int(kickoffs[0][:4])
-    return f"{start_year}-{(start_year + 1) % 100:02d}"

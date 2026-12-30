@@ -1,15 +1,31 @@
 """Unit tests for the v2 Lambda's per-fixture helpers."""
 from __future__ import annotations
 
+from datetime import date
+from types import SimpleNamespace
+
 import pytest
 
 from compute import (
+    LeagueRatings,
     build_fixture_context,
     opp_strength_from_difficulty,
     opponent_team_id,
     player_difficulty,
+    rate_league,
 )
-from schemas import Fixture
+from schemas import Fixture, Team
+from team_ratings import PlayedMatch, TeamRatings
+
+
+# Clubs 1 and 2 (codes 10 and 20). Club 2 scores twice the average, and
+# club 1 concedes half of it.
+_LEAGUE = LeagueRatings(
+    ratings=TeamRatings(league_home_goals=1.6, league_away_goals=1.2,
+                        attack={10: 1.0, 20: 2.0}, defence={10: 0.5, 20: 1.0}),
+    code_by_team_id={1: 10, 2: 20},
+    team_xgc_by_team_id={1: 1.0, 2: 2.0},
+)
 
 
 def _fx(*, team_h=1, team_a=2, team_h_difficulty=3, team_a_difficulty=3) -> Fixture:
@@ -77,7 +93,7 @@ def test_player_difficulty_third_team_returns_none() -> None:
 
 def test_build_fixture_context_home() -> None:
     fx = _fx(team_h=1, team_a=2, team_h_difficulty=2, team_a_difficulty=4)
-    ctx = build_fixture_context(fx, team_id=1)
+    ctx = build_fixture_context(fx, team_id=1, league=_LEAGUE)
     assert ctx.home is True
     assert ctx.fpl_difficulty == 2
     # difficulty 2 → opp_strength 0.25
@@ -86,7 +102,7 @@ def test_build_fixture_context_home() -> None:
 
 def test_build_fixture_context_away() -> None:
     fx = _fx(team_h=1, team_a=2, team_h_difficulty=2, team_a_difficulty=4)
-    ctx = build_fixture_context(fx, team_id=2)
+    ctx = build_fixture_context(fx, team_id=2, league=_LEAGUE)
     assert ctx.home is False
     assert ctx.fpl_difficulty == 4
     # difficulty 4 → opp_strength 0.75
@@ -96,7 +112,7 @@ def test_build_fixture_context_away() -> None:
 def test_build_fixture_context_missing_difficulty_falls_back() -> None:
     """A fixture with no difficulty field → opp_strength 0.5 (neutral)."""
     fx = _fx(team_h_difficulty=None, team_a_difficulty=None)
-    ctx = build_fixture_context(fx, team_id=1)
+    ctx = build_fixture_context(fx, team_id=1, league=_LEAGUE)
     assert ctx.opponent_strength == 0.5
     assert ctx.fpl_difficulty is None
 
@@ -114,3 +130,42 @@ def test_opponent_team_id_home() -> None:
 def test_opponent_team_id_away() -> None:
     fx = _fx(team_h=1, team_a=2)
     assert opponent_team_id(fx, team_id=2) == 1
+
+
+# ---------------------------------------------------------------------------
+# Club ratings
+# ---------------------------------------------------------------------------
+
+
+def test_context_multiplies_to_the_ratings_expected_goals() -> None:
+    """team xGC × concede multiplier = the match's expected goals, in xGC
+    units: league mean xGC 1.5 over league goals 1.4."""
+    context = build_fixture_context(_fx(team_h=1, team_a=2), team_id=1, league=_LEAGUE)
+    away_goals = 1.2 * 2.0 * 0.5
+    assert 1.0 * context.concede_multiplier == pytest.approx(away_goals * 1.5 / 1.4)
+    assert context.attack_multiplier == pytest.approx(1.6 * 1.0 / 1.4)
+
+
+def test_concede_multiplier_survives_a_team_with_no_xgc() -> None:
+    league = LeagueRatings(_LEAGUE.ratings, _LEAGUE.code_by_team_id, {1: 0.0, 2: 0.0})
+    assert league.concede_multiplier(1, 2, at_home=True) == pytest.approx(1.2 * 2.0 * 0.5 / 1.4)
+
+
+def test_rate_league_counts_finished_matches_up_to_today() -> None:
+    teams = [Team(id=i, name=n, short_name=n, code=c) for i, n, c in ((1, "A", 10), (2, "B", 20))]
+    past = [PlayedMatch("2024-25", date(2025, 5, 1), 10, 20, 1, 1),
+            PlayedMatch("2024-25", date(2025, 5, 8), 20, 10, 1, 1)]
+
+    def fixture(**status) -> Fixture:
+        return Fixture(id=1, event=1, kickoff_time="2025-08-16T14:00:00Z", team_h=1, team_a=2,
+                       team_h_score=5, team_a_score=0, **status)
+
+    def attack(match: Fixture, history=()) -> float:
+        return rate_league(teams=teams, fixtures=[match], history_rows=history, past_results=past,
+                           today=date(2025, 8, 16)).attack[10]
+
+    unplayed = attack(fixture(finished=False))
+    assert attack(fixture(finished=False, finished_provisional=True)) > unplayed
+    # Lucky goals: with xG in, the 5-0 counts for less.
+    lucky = [SimpleNamespace(fixture=1, was_home=True, expected_goals=1.0)]
+    assert unplayed < attack(fixture(finished=True), lucky) < attack(fixture(finished=True))
