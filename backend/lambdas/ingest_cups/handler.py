@@ -2,7 +2,8 @@
 
 Reads both cups' ties from Wikipedia, simulates the rounds still to come
 and stores each club's chance of blanking in the gameweeks the EFL Cup
-final and FA Cup semi-finals fall on. ``GET /fixtures/upcoming`` serves it.
+final and FA Cup semi-finals fall on, with the gameweeks the lost matches could
+be replayed in. ``GET /fixtures/upcoming`` serves it.
 
 A cup that can't be read keeps its last stored prediction, and the run
 then fails, so the errors alarm notices a page that changed shape.
@@ -22,6 +23,7 @@ from cup_blanks import (
     CupClash,
     blank_probabilities,
     clashing_gameweek,
+    gameweek_on,
     latest_drawn_round,
     rating_by_club,
 )
@@ -52,12 +54,20 @@ CUP_CLASHES = (
         cup="EFL Cup", stage="final", article="2026–27 EFL Cup", day=date(2027, 3, 21),
         clubs_involved=2,
         rounds=(("fourth round", 8), ("quarter-finals", 4), ("semi-finals", 2), ("final", 1)),
+        # No pattern: of each final's two matches, one often moves up to
+        # February and the other waits for April or May.
+        replay_days=(date(2027, 2, 17), date(2027, 4, 21), date(2027, 4, 28), date(2027, 5, 5),
+                     date(2027, 5, 12), date(2027, 5, 19)),
     ),
     CupClash(
         cup="FA Cup", stage="semi-finals", article="2026–27 FA Cup", day=date(2027, 4, 24),
         clubs_involved=4,
         rounds=(("third round", 32), ("fourth round", 16), ("fifth round", 8),
                 ("quarter-finals", 4), ("semi-finals", 2)),
+        # The midweek before the semi-finals, when European quarter-finals
+        # leave it free, as in 2024-25 and 2025-26. When they didn't, the
+        # matches moved 3-5 gameweeks later (postponed-matches-2026-12-30.md).
+        replay_days=(date(2027, 4, 21),),
     ),
 )
 
@@ -83,6 +93,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             log.exception("Could not predict blanks for the %s", clash.cup)
             failures.append(clash.cup)
             continue
+        replay_gameweeks = sorted({
+            replay for day in clash.replay_days
+            if (replay := gameweek_on(bootstrap.gameweeks, day)) is not None
+        }) if clubs else []
         table.put_item(Item={
             "pk": CUP_BLANKS_PK,
             "sk": clash.cup,
@@ -90,6 +104,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "computed_at": utc_now().isoformat(),
             "data": {
                 "cup": clash.cup, "stage": clash.stage, "gameweek": gameweek, "clubs": clubs,
+                "replay_gameweeks": replay_gameweeks,
             },
         })
         stored[clash.cup] = gameweek

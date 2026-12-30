@@ -15,7 +15,8 @@ tab counts the squad's fixtures to GW38 to spot doubles and blanks.
 
 ``cup_blanks`` holds the blanks the cups are likely to cause that FPL
 hasn't announced (#312): per cup, the gameweek it lands on and each
-club's chance of losing its match. Written daily by ``ingest_cups``;
+club's chance of losing its match, and the gameweeks still to come that it
+could be replayed in, as a double. Written daily by ``ingest_cups``;
 empty until its first run.
 
 Cache never populated, or schema version drift, returns HTTP 503.
@@ -124,6 +125,10 @@ def _cup_blanks(
             "cup": prediction["cup"],
             "stage": prediction["stage"],
             "gameweek": int(prediction["gameweek"]),
+            "replay_gameweeks": [
+                int(replay) for replay in prediction.get("replay_gameweeks", [])
+                if replay in gameweeks
+            ],
             "clubs": [
                 {
                     "short_name": short_names_by_id[int(club["team_id"])],

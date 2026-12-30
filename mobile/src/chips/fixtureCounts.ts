@@ -48,26 +48,34 @@ export function unusualGameweeks(
   return counts.filter((week) => week.doubles.length > 0 || week.blanks.length > 0);
 }
 
-/** Below this chance a possible blank isn't worth naming. */
-const LIKELY_BLANK_MIN_CHANCE = 0.25;
+/** Below this chance a possible blank or double isn't worth naming. */
+const LIKELY_MIN_CHANCE = 0.25;
 
-export type LikelyBlanks = {
+export type LikelyWeek = {
   gameweek: number;
-  /** What causes them, e.g. 'EFL Cup final'. */
+  kind: 'blank' | 'double';
+  /** What causes it, e.g. 'EFL Cup final'. */
   cause: string;
-  /** How many of the squad should blank, on average. */
+  /** How many of the squad it should hit, on average. */
   expected: number;
-  /** The players most at risk, likeliest first. */
+  /** The players it's likeliest to hit, likeliest first. */
   players: { name: string; chance: number }[];
+  /** For a blank whose match could be replayed in any of several weeks. */
+  replayGameweeks: number[];
 };
 
-/** Blanks the cups are likely to hand the squad that FPL hasn't announced
- *  yet (#312). A cup weekend that barely touches the squad is left out. */
-export function squadLikelyBlanks(
+/**
+ * Blanks and doubles the cups are likely to hand the squad that FPL hasn't
+ * announced yet (#312), soonest first. A match lost to a cup comes back as
+ * a double, so where the replay week is clear the same players get a
+ * double there. A cup weekend that barely touches the squad is left out.
+ */
+export function squadLikelyWeeks(
   squad: readonly SquadMember[],
   fixtures: FixturesUpcomingResponse,
-): LikelyBlanks[] {
-  return (fixtures.cup_blanks ?? []).flatMap(({ cup, stage, gameweek, clubs }) => {
+): LikelyWeek[] {
+  const weeks = (fixtures.cup_blanks ?? []).flatMap((prediction): LikelyWeek[] => {
+    const { cup, stage, gameweek, clubs, replay_gameweeks: replays = [] } = prediction;
     const chanceByClub = new Map(
       clubs.map((club) => [club.short_name, club.probability]),
     );
@@ -76,10 +84,44 @@ export function squadLikelyBlanks(
       chance: chanceByClub.get(player.team) ?? 0,
     }));
     const players = chances
-      .filter((player) => player.chance >= LIKELY_BLANK_MIN_CHANCE)
+      .filter((player) => player.chance >= LIKELY_MIN_CHANCE)
       .sort((a, b) => b.chance - a.chance);
     if (players.length === 0) return [];
     const expected = chances.reduce((total, player) => total + player.chance, 0);
-    return [{ gameweek, cause: `${cup} ${stage}`, expected, players }];
+    const cause = `${cup} ${stage}`;
+    const blank: LikelyWeek = {
+      gameweek,
+      kind: 'blank',
+      cause,
+      expected,
+      players,
+      replayGameweeks: replays.length > 1 ? replays : [],
+    };
+    if (replays.length !== 1) return [blank];
+    return [
+      blank,
+      {
+        gameweek: replays[0],
+        kind: 'double',
+        cause: `Moved from GW${gameweek} by the ${cause}`,
+        expected,
+        players,
+        replayGameweeks: [],
+      },
+    ];
   });
+  return weeks.sort((a, b) => a.gameweek - b.gameweek);
+}
+
+/** Gameweeks as text, runs joined: [25, 32, 33, 34] is 'GW25 or GW32–34'. */
+export function formatGameweeks(gameweeks: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const gameweek of gameweeks) {
+    const run = runs[runs.length - 1];
+    if (run && gameweek === run[1] + 1) run[1] = gameweek;
+    else runs.push([gameweek, gameweek]);
+  }
+  return runs
+    .map(([first, last]) => (first === last ? `GW${first}` : `GW${first}–${last}`))
+    .join(' or ');
 }

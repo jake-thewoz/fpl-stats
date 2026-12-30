@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from cup_ties import TOP_TIER, CupClub, CupTie
-from schemas import Fixture
+from schemas import Fixture, Gameweek
 
 DEFAULT_SIMULATIONS = 5000
 
@@ -51,6 +51,9 @@ class CupClash:
     clubs_involved: int
     # Every round up to it with its number of ties, earliest first.
     rounds: tuple[tuple[str, int], ...]
+    # Midweeks the lost league matches could be replayed in, as one day each.
+    # A single one means the pattern is clear enough to call a double.
+    replay_days: tuple[date, ...] = ()
 
 
 def rating_by_club(fixtures: Iterable[Fixture]) -> dict[int, float]:
@@ -128,6 +131,16 @@ def clashing_gameweek(fixtures: Iterable[Fixture], day: date) -> int | None:
         ),
         None,
     )
+
+
+def gameweek_on(gameweeks: Iterable[Gameweek], day: date) -> int | None:
+    """The gameweek a match on ``day`` would count toward: the last one
+    whose deadline has passed by then."""
+    started = [
+        gameweek for gameweek in gameweeks
+        if datetime.fromisoformat(gameweek.deadline_time.replace("Z", "+00:00")).date() <= day
+    ]
+    return max((gameweek.id for gameweek in started), default=None)
 
 
 def blank_probabilities(

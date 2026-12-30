@@ -19,7 +19,11 @@ TEAMS = [
     {"id": 3, "name": "Leeds", "short_name": "LEE", "code": 2},
     {"id": 4, "name": "Fulham", "short_name": "FUL", "code": 54},
 ]
-BOOTSTRAP = {"teams": TEAMS, "positions": [], "players": [], "gameweeks": []}
+BOOTSTRAP = {"teams": TEAMS, "positions": [], "players": [], "gameweeks": [
+    {"id": gw, "name": f"Gameweek {gw}", "deadline_time": f"{day}T11:00:00Z",
+     "is_current": False, "is_next": False, "finished": False}
+    for gw, day in ((30, "2027-03-20"), (31, "2027-04-10"), (32, "2027-04-17"))
+]}
 
 
 def _fixture(fixture_id: int, home: int, away: int) -> dict:
@@ -34,7 +38,8 @@ FINAL = ("==Final==\n{{Football box\n|score=\n|team1=[[Manchester City F.C.]] (1
 
 def _clash(day: date = date(2027, 3, 21)) -> CupClash:
     return CupClash(cup="EFL Cup", stage="final", article="An EFL Cup", day=day,
-                    clubs_involved=2, rounds=(("final", 1),))
+                    clubs_involved=2, rounds=(("final", 1),),
+                    replay_days=(date(2027, 4, 21),))
 
 
 @pytest.fixture
@@ -61,6 +66,7 @@ def test_stores_each_clubs_chance_of_blanking(table) -> None:
     item = table.put_item.call_args.kwargs["Item"]
     assert (item["pk"], item["sk"]) == ("cup#blanks", "EFL Cup")
     assert item["data"]["gameweek"] == 30
+    assert item["data"]["replay_gameweeks"] == [32]
     assert {club["team_id"]: float(club["probability"]) for club in item["data"]["clubs"]} == {
         1: 1.0, 2: 1.0, 3: 1.0, 4: 1.0}
 
