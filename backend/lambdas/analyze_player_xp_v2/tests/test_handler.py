@@ -711,3 +711,54 @@ def test_stale_rows_are_deleted(mock_table) -> None:
     deleted = {call.kwargs["Key"]["sk"] for call in writer.delete_item.call_args_list}
     assert deleted == {"201", "841"}
     assert result["stale_rows_deleted"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Regulars on their way back from an absence
+# ---------------------------------------------------------------------------
+
+
+def _horizon_xp_after_absence(mock_table, *, chance: int) -> list[Decimal]:
+    """Odegaard's xP per gameweek: a regular who missed the last 4
+    matches, with FPL's ``chance`` of him playing next."""
+    table, writer = mock_table
+    first_gw, matches_played, matches_missed = 23, 6, 4
+    items = [
+        {
+            "pk": "fpl#player_history#102",
+            "sk": f"gw#{gw:03d}#fixture#{gw}",
+            "data": _history_row(
+                player_id=102, opponent=2, was_home=True, round_=gw, fixture_id=gw,
+                minutes=90 if gw < first_gw + matches_played else 0,
+            ),
+        }
+        for gw in range(first_gw, first_gw + matches_played + matches_missed)
+    ]
+    table.scan.side_effect = _ddb_scan(items)
+    bootstrap = {
+        **BOOTSTRAP_DATA,
+        "players": [
+            {**p, "status": "d", "chance_of_playing_next_round": chance} if p["id"] == 102 else p
+            for p in BOOTSTRAP_DATA["players"]
+        ],
+    }
+    table.get_item.side_effect = lambda Key: (
+        {"Item": {**Key, "data": bootstrap}} if Key["pk"] == "fpl#bootstrap" else _ddb_get_item(Key)
+    )
+    lambda_handler({}, None)
+    by_gameweek = _items_by_player(writer)[102]["horizon_xp_by_gw"]
+    return [by_gameweek[gw] for gw in sorted(by_gameweek, key=int) if by_gameweek[gw] > 0]
+
+
+def test_doubtful_regular_recovers_toward_the_minutes_he_had(mock_table) -> None:
+    first, second = _horizon_xp_after_absence(mock_table, chance=75)[:2]
+    assert second > first
+
+
+def test_ruled_out_regular_gets_no_such_benefit(mock_table) -> None:
+    """A chance of 0 says nothing about when he'll be back."""
+    ruled_out = _horizon_xp_after_absence(mock_table, chance=0)
+    _table, writer = mock_table
+    writer.put_item.reset_mock()
+    doubtful = _horizon_xp_after_absence(mock_table, chance=75)
+    assert ruled_out[-1] < doubtful[-1]
