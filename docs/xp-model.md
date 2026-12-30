@@ -95,6 +95,12 @@ Each component is computed independently. Output is in real FPL points.
 
 `factor = 1 + home_advantage·sign + opp_strength_w_<component> × (opp_strength − 0.5)`
 
+`sign` is +1 at home and −1 away for goals, assists and bonus, and the
+other way round for goals conceded, saves and defcon: a home side concedes
+less. Clean sheets use the same expected goals conceded as the concede
+penalty (`team_xgc_p90 × concede factor`), so the two always agree. Before
+v2.3 they had their own factor with the sign reversed (#226).
+
 `opp_strength` is `(fpl_difficulty − 1) / 4` (0.0 for easy, 1.0 for hard,
 0.5 for neutral). Sign convention on `opp_strength_w_*`: negative for
 attacking components (stronger opp = less output), positive for defensive
@@ -105,7 +111,8 @@ production so far: `concede_multiplier` replaces the factor for clean
 sheets and goals conceded, and `attack_multiplier` replaces it for goals
 and assists. The offline replay fills them from bookmaker odds
 (`--strength odds_defence`), which improved accuracy in every archive
-season (#255, `docs/odds-vs-fpl-difficulty.md`).
+season (#255, `docs/odds-vs-fpl-difficulty.md`), or from our own club
+ratings (`--strength ratings`, #226).
 
 ### Defcon threshold
 
@@ -427,12 +434,11 @@ budget on disabled components.
 
 `opp_strength_w_*` signs are component-specific and meaningful:
 
-- Negative (`opp_strength_w_goals`, `..._assists`, `..._cs`, `..._bonus`):
-  stronger opponent → less attacking output / lower CS prob / fewer
-  bonus pts.
+- Negative (`opp_strength_w_goals`, `..._assists`, `..._bonus`):
+  stronger opponent → less attacking output / fewer bonus pts.
 - Positive (`opp_strength_w_concede`, `..._saves`, `..._defcon`):
-  stronger opponent → more conceded / more save chances / more defensive
-  work for defcon-eligible positions.
+  stronger opponent → more conceded (so fewer clean sheets) / more save
+  chances / more defensive work for defcon-eligible positions.
 
 A future fit that flips one of these signs is the smell to watch for
 when reviewing a coefficient JSON change. The snapshot test enforces

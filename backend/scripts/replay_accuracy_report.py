@@ -16,7 +16,7 @@ from backtest import (
     spearman_by_position,
     spearman_overall,
 )
-from fit import POSITION_NAMES
+from fit import POSITION_NAMES, spearman
 from replay_predictions import FixtureStrength, predict_horizon
 from season_data import SeasonData
 from xp_v2 import DEF, FWD, GKP, MID, V2Coefficients
@@ -29,6 +29,7 @@ SINGLE_GAMEWEEK_HORIZON = 1
 # The backtest metrics score one of two prediction slots; replay rows
 # carry their single prediction in both.
 SCORED_MODEL = "v2"
+STARTER_MINUTES = 60
 _REPORT_POSITIONS = (GKP, DEF, MID, FWD)
 
 
@@ -66,12 +67,35 @@ def single_gameweek_rows(
     return rows
 
 
+def starter_rows(rows: list[BacktestRow], season: SeasonData) -> list[BacktestRow]:
+    """The rows of players who played at least an hour that gameweek."""
+    minutes: dict[tuple[int, int], int] = defaultdict(int)
+    for row in season.rows:
+        key = (row.element, row.round)
+        minutes[key] = max(minutes[key], row.minutes)
+    return [row for row in rows if minutes[(row.player_id, row.round)] >= STARTER_MINUTES]
+
+
+def weekly_spearman_by_position(rows: list[BacktestRow]) -> dict[int, float]:
+    """Spearman ρ among each position's players in one gameweek, averaged
+    over the gameweeks. Ranking within a week is what picking a team needs."""
+    pairs: dict[tuple[int, int], list[tuple[float, float]]] = defaultdict(list)
+    for row in rows:
+        pairs[(row.position, row.round)].append((row.v2_pred, row.actual_total))
+    weekly: dict[int, list[float]] = defaultdict(list)
+    for (position, _), week in pairs.items():
+        if len(week) > 1:
+            weekly[position].append(spearman(week))
+    return {position: sum(values) / len(values) for position, values in weekly.items()}
+
+
 def render_accuracy_report(
     *,
     rows: list[BacktestRow],
     season: str,
     strength_name: str,
     run_date: str,
+    starters: list[BacktestRow],
 ) -> str:
     rounds = sorted({row.round for row in rows})
     round_range = f"{rounds[0]}–{rounds[-1]}" if rounds else "(none)"
@@ -100,6 +124,17 @@ def render_accuracy_report(
         f"Captain test (actual points of the top prediction each week, not doubled): "
         f"{captain_pick_actual_total(rows, model=SCORED_MODEL):.0f} over {len(rounds)} gameweeks."
     )
+    lines += [
+        "",
+        f"Among players who played {STARTER_MINUTES}+ minutes, ranked within each gameweek "
+        "(this is where the opponent shows; the table above mostly measures who plays):",
+        "",
+        "| position | Spearman ρ |",
+        "|---|---|",
+    ]
+    weekly = weekly_spearman_by_position(starters)
+    lines += [f"| {POSITION_NAMES[position]} | {_fmt(weekly.get(position))} |"
+              for position in _REPORT_POSITIONS]
     return "\n".join(lines) + "\n"
 
 

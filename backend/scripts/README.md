@@ -242,7 +242,10 @@ the archive has no injury flags. Opponent strength is pluggable
 only). `odds_goals` and `odds_defence` also turn the odds into each
 side's expected goals and pass them to xP as per-match multipliers
 (`odds_defence`, the better one, measures goals conceded against the
-league so the odds' view of each defence replaces ours; #255). Odds come from football-data.co.uk and are cached under
+league so the odds' view of each defence replaces ours; #255).
+`fpl_dated` is the difficulty FPL showed at the time, the fair baseline for
+past seasons, and `ratings` uses our own club ratings
+(`rating_strength.py`, #226). Odds come from football-data.co.uk and are cached under
 `.season_cache/odds/`. See `docs/odds-vs-fpl-difficulty.md`.
 
 `replay_accuracy.py` predicts each gameweek from 5 on for **every** player
@@ -260,6 +263,24 @@ Writes `backtest_results/replay-accuracy-<season>-<strength>-<date>.md`
 strength sources directly: how well each ranks goals conceded and clean
 sheets, match by match. Non-players dominate these rows and are easy to
 predict, so the numbers are not comparable with `backtest_xp.py`'s.
+
+It also ranks players who played an hour or more within each gameweek.
+That is the number to watch for fixture changes, because the main table
+mostly measures who plays.
+
+## `replay_paired.py` — is a points difference real or luck?
+
+One season replay swings by about 150 points on luck. This replays every
+season from eight starting gameweeks with each strength source and compares
+the same weeks side by side, with a standard error:
+
+```bash
+python3 replay_paired.py --strength fpl_dated --strength ratings
+```
+
+About 3 minutes per source on six cores; `--season`, `--strategy` and
+`--start` narrow it. To compare a formula change, `--save` the points from
+the old code and `--load "old formula=points.json"` them here.
 
 ## `replay_season.py` — does following xP win FPL points?
 
@@ -362,6 +383,7 @@ and turns them into both sides' expected goals for any match, as it stood
 on any past date. Offline for now: nothing in the app uses it yet.
 `season_archive.load_played_matches` reads the results it needs.
 
+`replay_accuracy.py --strength ratings` feeds them to xP.
 `python3 spikes/team_ratings.py` compares it with FPL difficulty and
 bookmaker odds (about a minute); findings in
 `backtest_results/team-ratings-2026-12-30.md`.

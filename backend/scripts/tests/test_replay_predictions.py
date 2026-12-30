@@ -7,7 +7,13 @@ from dataclasses import replace
 
 import pytest
 
-from replay_accuracy_report import render_accuracy_report, single_gameweek_rows
+from backtest import BacktestRow
+from replay_accuracy_report import (
+    render_accuracy_report,
+    single_gameweek_rows,
+    starter_rows,
+    weekly_spearman_by_position,
+)
 from replay_predictions import (
     NEUTRAL_OPPONENT_STRENGTH,
     FplDifficultyStrength,
@@ -291,16 +297,35 @@ def test_accuracy_rows_score_absent_players_as_zero() -> None:
 
 
 def test_accuracy_report_has_a_row_per_position() -> None:
+    season = _season()
     rows = single_gameweek_rows(
-        season=_season(), first_gameweek=AS_OF_GW, coefs=COEFS, priors=PRIORS,
+        season=season, first_gameweek=AS_OF_GW, coefs=COEFS, priors=PRIORS,
         window=WINDOW, fixture_strength=NeutralStrength(),
     )
 
-    report = render_accuracy_report(rows=rows, season=SEASON, strength_name="neutral", run_date="2026-11-19")
+    report = render_accuracy_report(rows=rows, season=SEASON, strength_name="neutral",
+                                    run_date="2026-11-19", starters=starter_rows(rows, season))
 
     for name in ("| GK |", "| DEF |", "| MID |", "| FWD |", "| **overall** |"):
         assert name in report
     assert "GW 6–8" in report
+
+
+def test_starter_rows_need_an_hour() -> None:
+    fixture = _fixture(99, 1, HOME_TEAM, AWAY_TEAM)
+    season = replace(_season(), rows=[_row(12, fixture, HOME_TEAM, minutes=60),
+                                      _row(13, fixture, HOME_TEAM, minutes=59)])
+    rows = [BacktestRow(player_id=p, round=1, position=MID, v1_pred=0, v2_pred=0, actual_total=0)
+            for p in (12, 13, 11)]
+    assert [row.player_id for row in starter_rows(rows, season)] == [12]
+
+
+def test_weekly_spearman_ranks_inside_each_gameweek() -> None:
+    # Perfect in one week, reversed in the other: 0 on average.
+    predicted = {1: (1, 2, 3), 2: (3, 2, 1)}
+    rows = [BacktestRow(player_id=i, round=week, position=MID, v1_pred=0, v2_pred=p, actual_total=i)
+            for week, values in predicted.items() for i, p in enumerate(values)]
+    assert weekly_spearman_by_position(rows) == {MID: pytest.approx(0.0)}
 
 
 INJURED_MID = 12
